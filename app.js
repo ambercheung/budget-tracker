@@ -636,10 +636,9 @@
         const sumA = (xs) => xs.reduce((t, x) => t + x.a, 0), sumB = (xs) => xs.reduce((t, x) => t + x.b, 0);
         const parts = [incomeRows.length ? `Income ${pctOf(sumA(incomeRows), sumB(incomeRows))}%` : '', goals.length ? `Savings ${pctOf(sumA(goals), sumB(goals))}%` : '', debts.length ? `Debt ${pctOf(sumA(debts), sumB(debts))}%` : ''].filter(Boolean);
         const open = !!ui.sumAcctOpen, sub = (t) => `<span class="ml2" style="font-size:12px;letter-spacing:.04em">${t}</span>`;
-        return `<section class="card" style="gap:8px" aria-label="Overall spend budget">
-        <div class="between" style="align-items:baseline"><h2 class="ctitle">Overall Spend</h2><b class="${overall && catSp > overall ? 'red' : ''}" style="font-size:20px">${money(catSp)}</b></div>
+        return `<section class="card" style="gap:8px" aria-label="Category spend budget">
+        <div class="between" style="align-items:baseline"><h2 class="ctitle">Category Spend</h2><b class="${overall && catSp > overall ? 'red' : ''}" style="font-size:20px">${money(catSp)}</b></div>
         ${overall ? prog(catSp, overall, true) : `<p class="muted small" style="margin:0">No overall budget for ${monthName(mk)}.</p>`}
-        ${mt.debt ? `<p class="muted" style="margin:0;font-size:12px">Category spend only · ${money(mt.debt)} card &amp; loan balances tracked under Debt</p>` : ''}
         <button class="acctsbtn" data-act="sumAcct" aria-expanded="${open}"><span class="grow" style="display:flex;flex-direction:column;gap:3px;text-align:left"><b style="font-size:15px">Accounts</b><span class="muted" style="font-size:12px">${parts.join(' · ') || 'No income, savings or debt budgets'}</span></span>${svg(open ? 'chevUp' : 'chevDown', 18, 'var(--muted)', 2.5)}</button>
         ${open ? `<div style="display:flex;flex-direction:column;gap:12px;padding-top:4px">
           ${incomeRows.length ? sub('INCOME') + incomeRows.map((r) => goalRow(r.c.name, r.a, r.b, 'var(--green)')).join('') : ''}
@@ -659,10 +658,10 @@
         const arcs = all.map((x) => { const len = x.v / base * C; const a = `<circle cx="66" cy="66" r="${R}" stroke="${x.color}" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"></circle>`; off += len; return a; }).join('');
         const recT = r2(parents.reduce((t, p) => t + recCat(p.id, mk), 0));
         return `<section class="card" style="gap:12px" aria-label="Budget allocation">
-          <h2 class="ctitle">Budget allocation</h2>
+          <h2 class="ctitle">Budget Allocation</h2>
           <div class="row" style="gap:16px;align-items:center">
             <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Budget allocation: ${all.map((x) => `${esc(x.name)} ${pctTxt(x.v, base)}`).join(', ')}" style="flex:none"><g transform="rotate(-90 66 66)" fill="none" stroke-width="22">${arcs}</g>
-              <text x="66" y="62" text-anchor="middle" fill="var(--muted)" font-size="11" font-weight="700">${overall ? 'Allocated' : 'Budgeted'}</text><text x="66" y="80" text-anchor="middle" fill="var(--text)" font-size="${ringFont(money(base))}" font-weight="800">${money(base)}</text></svg>
+              <text x="66" y="66" dominant-baseline="central" text-anchor="middle" fill="var(--text)" font-size="${ringFont(money(base))}" font-weight="800">${money(base)}</text></svg>
             <div class="grow" style="display:flex;flex-direction:column;gap:8px">${all.map((x) => `<div class="row" style="gap:8px;font-size:13px"><span class="dot" style="background:${x.color};width:10px;height:10px;${x.un ? 'box-shadow:inset 0 0 0 1px var(--muted)' : ''}"></span><b class="grow ${x.un ? 'muted' : ''}">${esc(x.name)}</b><span class="muted">${pctTxt(x.v, base)}</span></div>`).join('')}</div>
           </div>
           <div style="border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:4px;font-size:13px">
@@ -739,9 +738,10 @@
         <div class="card tile2"><span class="ml2">Savings</span><b class="big" style="color:var(--savings)">▴ ${money(mt.savings)}</b><div class="lines">${S.wallets.filter((w) => w.type === 'savings').map((w) => line(esc(w.name.replace(/^\[[^\]]+\]\s*/, '')), money(sv[w.name] || 0))).join('')}</div></div>
       </section>
       <section class="card" style="gap:14px" aria-label="Spending by category">
+        <h2 class="ctitle">Category Breakdown</h2>
         <div class="row" style="gap:16px;align-items:center">
           <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Spending by category: ${rows.map((r) => `${esc(r.c.name)} ${pctTxt(r.amt, total)}`).join(', ') || 'none'}" style="flex:none"><g transform="rotate(-90 66 66)" fill="none" stroke-width="22">${arcs}</g>
-            <text x="66" y="62" text-anchor="middle" fill="var(--muted)" font-size="9" font-weight="700">Category spend</text><text x="66" y="80" text-anchor="middle" fill="var(--text)" font-size="${ringFont(money(total))}" font-weight="800">${money(total)}</text></svg>
+            <text x="66" y="66" dominant-baseline="central" text-anchor="middle" fill="var(--text)" font-size="${ringFont(money(total))}" font-weight="800">${money(total)}</text></svg>
           <div class="grow" style="display:flex;flex-direction:column;gap:8px">${rows.length ? rows.map((r) => `<div class="row" style="gap:8px;font-size:13px"><span class="dot" style="background:${r.c.color};width:10px;height:10px"></span><b class="grow">${esc(r.c.name)}</b><span class="muted">${pctTxt(r.amt, total)}</span></div>`).join('') : `<span class="muted small">No spending yet ${per === 'all' ? 'this month' : 'this pay'}.</span>`}</div>
         </div>
         ${rows.map((r) => { const subs = Object.entries(r.subs).filter(([sid]) => sid).map(([sid, a]) => ({ c: cat(sid), a })).filter((x) => x.c).sort((a, b) => b.a - a.a); const rest = r.subs[''] || 0; return `<div style="display:flex;flex-direction:column;gap:6px">
@@ -765,7 +765,7 @@
   // ---------- Help / FAQ ----------
   const HELP = [
     ['Getting around', [
-      ['What are the four tabs?', '<b>Home</b>: your year at a glance (net worth, income, savings, contribution room). <b>Summary</b>: one budget month in detail. <b>Spend</b> shows where money went; <b>Budget</b> shows Overall Spend (tap <b>Accounts</b> for income, savings and debt), a ring of how your budget is allocated, and each category. <b>Transactions</b>: everything you have entered, by month. <b>More</b>: budgets, accounts, categories, subscriptions, calendar, close month, sync and settings.'],
+      ['What are the four tabs?', '<b>Home</b>: your year at a glance (net worth, income, savings, contribution room). <b>Summary</b>: one budget month in detail. <b>Spend</b> shows where money went; <b>Budget</b> shows Category Spend against your Allocated Spend (tap <b>Accounts</b> for income, savings and debt), a ring of how your budget is allocated, and each category. <b>Transactions</b>: everything you have entered, by month. <b>More</b>: budgets, accounts, categories, subscriptions, calendar, close month, sync and settings.'],
       ['What is a budget month?', 'Months follow your paydays, not the calendar. Your January runs from your last-day-of-December pay to the day before your last-day-of-January pay. Paydays on a weekend or holiday move to the business day before. Change your pay schedule in Theme &amp; Style.'],
       ['How do I pick a year on Home?', 'Use the year dropdown at the top right. It covers the January to December budget months of that year, counted up to today.']
     ]],
