@@ -197,7 +197,7 @@
   const svg = (name, size = 22, color = 'currentColor', sw = 2) => `<svg width="${size}" height="${size}" viewBox="${ICON_VB[name] || '0 0 24 24'}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS[name] || ICONS.star}"></path></svg>`;
 
   // ---------- UI state ----------
-  const ui = { tab: 'transactions', stack: [], month: null, paysOpen: true, futureOpen: true, sheet: null, form: null, toast: null };
+  const ui = { tab: 'transactions', stack: [], month: null, paysOpen: true, futureOpen: true, pastOpen: true, sheet: null, form: null, toast: null };
   let TODAY;
 
   let undoFn = null;
@@ -228,7 +228,7 @@
   let lastScreenKey = '', lastSheetKey = '';
   // Remember where you are (tab, open screens, half-typed entry) so a pull-to-refresh lands you back in the same place.
   function saveNav() {
-    try { sessionStorage.setItem('bt-nav', JSON.stringify({ tab: ui.tab, month: ui.month, stack: ui.stack, form: ui.form, sumPeriod: ui.sumPeriod, sumWallet: ui.sumWallet, homeYear: ui.homeYear, txFilter: ui.txFilter, paysOpen: ui.paysOpen, futureOpen: ui.futureOpen })); } catch (e) { /* storage unavailable */ }
+    try { sessionStorage.setItem('bt-nav', JSON.stringify({ tab: ui.tab, month: ui.month, stack: ui.stack, form: ui.form, sumPeriod: ui.sumPeriod, sumRange: ui.sumRange, sumWallet: ui.sumWallet, homeYear: ui.homeYear, txFilter: ui.txFilter, paysOpen: ui.paysOpen, futureOpen: ui.futureOpen, pastOpen: ui.pastOpen })); } catch (e) { /* storage unavailable */ }
   }
   function restoreNav() {
     try {
@@ -236,7 +236,7 @@
       if (!n) return false;
       if (TABS[n.tab]) ui.tab = n.tab;
       if (n.month) ui.month = clampMonth(n.month);
-      ['sumPeriod', 'sumWallet', 'paysOpen', 'futureOpen', 'homeYear', 'txFilter'].forEach((k) => { if (n[k] !== undefined) ui[k] = n[k]; });
+      ['sumPeriod', 'sumRange', 'sumWallet', 'paysOpen', 'futureOpen', 'pastOpen', 'homeYear', 'txFilter'].forEach((k) => { if (n[k] !== undefined) ui[k] = n[k]; });
       const stack = [];
       for (const sc of n.stack || []) {
         if (!sc || !SCREENS[sc.name]) break;
@@ -371,7 +371,7 @@
     const tf = ui.txFilter || {}, fc = tf.cats || [], fa = tf.accts || [], filtering = fc.length + fa.length > 0;
     const keep = (t) => (!fc.length || fc.some((id) => id === 'transfer' ? t.type === 'transfer' : (t.category === id || (cat(t.category) || {}).parent === id))) && (!fa.length || fa.includes(t.wallet) || (t.toWallet && fa.includes(t.toWallet)));
     const shown = filtering ? list.filter(keep) : list;
-    const future = shown.filter((t) => t.date > TODAY).concat(filtering ? skipped.filter(keep) : skipped), past = shown.filter((t) => t.date <= TODAY);
+    const future = shown.filter((t) => t.date > TODAY).concat(filtering ? skipped.filter(keep) : skipped), todayTx = shown.filter((t) => t.date === TODAY), past = shown.filter((t) => t.date < TODAY);
     const ft = filtering ? shown.filter((t) => E.countsNow(t, TODAY)).reduce((z, t) => { const a = Number(t.amount) || 0; if (t.type === 'income') z.i += a; else if (t.type === 'expense') z.o += a; return z; }, { i: 0, o: 0 }) : null;
     const first = E.monthKeyFor(S.schedule, S.settings.startDate, H);
     const keys = []; for (let k = first; k <= E.shiftKey(ui.month > first ? ui.month : first, 12); k = E.shiftKey(k, 1)) keys.push(k);
@@ -390,17 +390,18 @@
           </div>`).join('')}</div>` : ''}
       </section>
       ${future.length ? `<button class="collapse" data-act="toggleFuture" aria-expanded="${ui.futureOpen}">Future Transactions${svg(ui.futureOpen ? 'chevUp' : 'chevDown', 18, 'currentColor', 2.5)}</button>${ui.futureOpen ? dayGroups(future, pays) : ''}` : ''}
-      ${past.length ? dayGroups(past, pays) : (!future.length ? `<div class="empty">${filtering ? `No matching transactions in ${monthLabel(ui.month)}.` : `No transactions in ${monthLabel(ui.month)} yet.<br>Tap + to add one.`}</div>` : '')}
+      ${todayTx.length ? dayGroups(todayTx, pays) : ''}
+      ${past.length ? `<button class="collapse" data-act="togglePast" aria-expanded="${ui.pastOpen}">Past Transactions${svg(ui.pastOpen ? 'chevUp' : 'chevDown', 18, 'currentColor', 2.5)}</button>${ui.pastOpen ? dayGroups(past, pays) : ''}` : (!future.length && !todayTx.length ? `<div class="empty">${filtering ? `No matching transactions in ${monthLabel(ui.month)}.` : `No transactions in ${monthLabel(ui.month)} yet.<br>Tap + to add one.`}</div>` : '')}
     </section>`;
   }
 
   // ---------- shared helpers for Home / Summary ----------
   const curMonthKey = () => clampMonth(E.monthKeyFor(S.schedule, TODAY, hs()));
   const monthName = (k) => E.MONTHS[Number(k.slice(5)) - 1];
-  function monthChips(selected, act) {
+  function monthChips(selected, act, noneOn) {
     const first = E.monthKeyFor(S.schedule, S.settings.startDate, hs());
     const keys = []; for (let k = first; k <= E.shiftKey(selected > first ? selected : first, 12); k = E.shiftKey(k, 1)) keys.push(k);
-    return `<div class="tabs hscroll monthscroll" role="tablist" aria-label="Month" style="margin:0 -16px;padding:0 16px">${keys.map((k) => (k.endsWith('-01') && k !== keys[0] ? `<span class="yearmark" aria-hidden="true">${k.slice(0, 4)}</span>` : '') + `<button role="tab" aria-selected="${k === selected}" aria-label="${monthName(k)} ${k.slice(0, 4)}" class="${k === selected ? 'on' : ''}" data-act="${act}" data-v="${k}" style="flex:none;padding:0 18px">${monthName(k)}</button>`).join('')}</div>`;
+    return `<div class="tabs hscroll monthscroll" role="tablist" aria-label="Month" style="margin:0 -16px;padding:0 16px">${keys.map((k) => (k.endsWith('-01') && k !== keys[0] ? `<span class="yearmark" aria-hidden="true">${k.slice(0, 4)}</span>` : '') + `<button role="tab" aria-selected="${!noneOn && k === selected}" aria-label="${monthName(k)} ${k.slice(0, 4)}" class="${!noneOn && k === selected ? 'on' : ''}" data-act="${act}" data-v="${k}" style="flex:none;padding:0 18px">${monthName(k)}</button>`).join('')}</div>`;
   }
   const rng = (a, b) => { const x = E.fmtShort(a), y = E.fmtShort(b); return x.split(' ')[0] === y.split(' ')[0] ? `${x}–${y.split(' ')[1]}` : `${x}–${y}`; };
   const signed = (n) => (n < -0.004 ? '−' : '') + money(Math.abs(n));
@@ -419,7 +420,7 @@
       const a = Number(t.amount) || 0, c = cat(t.category);
       const pid = c && c.parent ? c.parent : t.category, sid = t.sub || (c && c.parent ? t.category : null);
       if (t.type === 'expense') { add(out.cat, pid, a); add(out.cat, sid, a); out.total = r2(out.total + a); }
-      else if (t.type === 'income') add(out.inc, pid, a);
+      else if (t.type === 'income') { add(out.inc, pid, a); if (sid) add(out.inc, sid, a); }
       else if (t.type === 'transfer') { const sv = E.classify(S, t).savings; if (sv > 0) add(out.sav, t.toWallet, sv); }
     });
     return (recurCache[mk] = out);
@@ -429,7 +430,8 @@
   const extraFor = (id, mk) => { const own = budgetAmt(id, mk); if (own) return own; const c = cat(id); if (c && c.parent) return 0; return r2(S.categories.filter((x) => x.parent === id).reduce((t, x) => t + budgetAmt(x.id, mk), 0)); };
   const catBudget = (id, mk) => r2(extraFor(id, mk) + recCat(id, mk));
   // income budgets are only what you type (recurring pay is shown beside it for comparison)
-  const incBudget = (id, mk) => budgetAmt(id, mk);
+  // an income category's budget: what's typed, or (for a parent left blank) the total of its subcategories
+  const incBudget = (id, mk) => { const own = budgetAmt(id, mk); if (own > 0) return own; const c = cat(id); return c && !c.parent ? r2(S.categories.filter((s) => s.parent === id).reduce((t, s) => t + budgetAmt(s.id, mk), 0)) : own; };
   const savW = () => S.wallets.filter((w) => w.type === 'savings');
   // registered account kinds; older accounts without a kind are guessed from their name
   const KINDS = [['regular', 'Regular'], ['tfsa', 'TFSA'], ['rrsp', 'RRSP'], ['fhsa', 'FHSA']];
@@ -685,21 +687,42 @@
       <button class="btn outline" data-act="editBudgets" data-v="${mk}">Edit ${monthName(mk)} budgets</button>`;
   }
 
+  // Longer Summary → Spend ranges: year to date, a full year (budget months Jan–Dec), or custom dates
+  const budgetYearNow = () => E.monthKeyFor(S.schedule, TODAY, hs()).slice(0, 4);
+  const yearSpan = (y) => ({ start: E.budgetMonth(S.schedule, y + '-01', hs()).start, end: E.budgetMonth(S.schedule, y + '-12', hs()).end });
+  const sumYears = () => { const a = Number(E.monthKeyFor(S.schedule, S.settings.startDate || TODAY, hs()).slice(0, 4)), b = Number(budgetYearNow()) + 1; const out = []; for (let y = Math.min(a, b - 1); y <= b; y++) out.push(String(y)); return out; };
+  const fmtRange = (a, b) => (a.slice(0, 4) !== b.slice(0, 4) ? `${E.fmtShort(a)}, ${a.slice(0, 4)} – ${E.fmtShort(b)}, ${b.slice(0, 4)}` : `${E.fmtShort(a)} – ${E.fmtShort(b)}`);
+  function sumRange() {
+    const r = ui.sumRange; if (!r) return null;
+    if (r.kind === 'custom') return r.start && r.end && r.start <= r.end ? { kind: 'custom', start: r.start, end: r.end, label: 'Custom' } : null;
+    const sp = yearSpan(r.year), ytd = r.kind === 'ytd' && r.year === budgetYearNow();
+    return { kind: ytd ? 'ytd' : 'year', year: r.year, start: sp.start, end: ytd && TODAY < sp.end ? TODAY : sp.end, label: ytd ? 'Year to date' : 'Full year ' + r.year };
+  }
+  // budget for a year range = each month's Allocated Spend added up (months with no budget are skipped)
+  function rangeBudget(r) {
+    if (r.kind === 'custom') return { t: 0, n: 0 };
+    const last = r.kind === 'ytd' ? E.monthKeyFor(S.schedule, TODAY, hs()) : r.year + '-12'; let t = 0, n = 0;
+    for (let k = r.year + '-01'; k <= last; k = E.shiftKey(k, 1)) { const o = Math.max(0, overallFor(k)); if (o > 0) { t += o; n++; } }
+    return { t: r2(t), n };
+  }
   function renderSummary() {
     const H = hs(), mk = ui.month, bm = E.budgetMonth(S.schedule, mk, H);
     const listM = E.transactionsInRange(S, bm.start, bm.end).filter((t) => E.countsNow(t, TODAY));
     const mtM = E.totals(S, bm.start, bm.end, TODAY);
     const pays = bm.pays;
     // Spend view can look at the whole month or one pay period
-    const per = ui.sumPeriod != null && ui.sumPeriod < pays.length ? ui.sumPeriod : 'all';
-    const rg = per === 'all' ? bm : pays[per];
+    const view = S.settings.summaryView === 'budget' ? 'budget' : 'spend';
+    const rx = view === 'spend' ? sumRange() : null;
+    const per = rx ? 'range' : ui.sumPeriod != null && ui.sumPeriod < pays.length ? ui.sumPeriod : 'all';
+    const rg = rx || (per === 'all' ? bm : pays[per]);
     const fw = ui.sumWallet && S.wallets.some((w) => w.name === ui.sumWallet) ? ui.sumWallet : null;
-    const list = (per === 'all' ? listM : listM.filter((t) => t.date >= rg.start && t.date <= rg.end)).filter((t) => !fw || t.wallet === fw || t.toWallet === fw);
-    const mt = fw ? sumTotals(list) : per === 'all' ? mtM : E.totals(S, rg.start, rg.end, TODAY);
+    const list = (rx ? E.transactionsInRange(S, rx.start, rx.end).filter((t) => E.countsNow(t, TODAY)) : per === 'all' ? listM : listM.filter((t) => t.date >= rg.start && t.date <= rg.end)).filter((t) => !fw || t.wallet === fw || t.toWallet === fw);
+    const mt = fw ? sumTotals(list) : rx ? E.totals(S, rx.start, rx.end, TODAY) : per === 'all' ? mtM : E.totals(S, rg.start, rg.end, TODAY);
     const incCats = S.categories.filter((c) => c.type === 'income' && !c.parent);
     const incBy = (c) => list.filter((t) => t.type === 'income' && (t.category === c.id || (cat(t.category) || {}).parent === c.id)).reduce((x, t) => x + Number(t.amount), 0);
     const sv = savingsByWallet(list);
-    const overall = per === 'all' ? Math.max(0, overallFor(mk)) : 0;
+    const rb = rx ? rangeBudget(rx) : null;
+    const overall = rx ? rb.t : per === 'all' ? Math.max(0, overallFor(mk)) : 0;
     const upcoming = list.filter((t) => t.date > TODAY && t.type === 'expense');
     const upTot = upcoming.reduce((x, t) => x + Number(t.amount), 0);
     // spend by category
@@ -725,11 +748,11 @@
     const spendView = () => `      <section class="card tile2" aria-label="Total spend">
         <span class="ml2">Total Spend</span><b class="red big">▾ ${money(mt.spend)}</b>
         <div class="lines">${line('Category spend', money(r2(mt.recurring + mt.discretionary)))}${mt.debt ? line('Card &amp; loan balances', money(mt.debt)) : ''}</div>
-        ${TODAY >= rg.start && TODAY <= rg.end && mt.income > 0 ? (() => { const gone = Math.round((E.diffDays(rg.start, TODAY) + 1) / (E.diffDays(rg.start, rg.end) + 1) * 100); const used = Math.round(mt.out / mt.income * 100); const ahead = used > gone + 5;
+        ${!rx && TODAY >= rg.start && TODAY <= rg.end && mt.income > 0 ? (() => { const gone = Math.round((E.diffDays(rg.start, TODAY) + 1) / (E.diffDays(rg.start, rg.end) + 1) * 100); const used = Math.round(mt.out / mt.income * 100); const ahead = used > gone + 5;
           return `<div class="pace" aria-label="Spending pace"><div class="between" style="font-size:12px"><span class="muted">Spending pace</span><b class="${ahead ? 'red' : 'green'}">${ahead ? 'Ahead of pace' : 'On track'}</b></div>
             <div class="pacerow"><span>${per === 'all' ? 'Month' : 'Pay'} gone</span>${bar(gone, 'var(--muted)', 6)}<span>${gone}%</span></div>
             <div class="pacerow"><span>Income used</span>${bar(used, ahead ? 'var(--red)' : 'var(--pink)', 6)}<span>${used}%</span></div></div>`; })() : ''}
-        ${overall ? `<div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${bar(pctOf(catSp, overall), catSp > overall ? 'var(--red)' : 'var(--pink)')}<span class="muted" style="font-size:12px">${pctOf(catSp, overall)}% of ${money(overall)} budget · ${catSp > overall ? `<span class="red">${money(catSp - overall)} over</span>` : `${money(overall - catSp)} left`}</span></div>` : ''}
+        ${overall ? `<div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${bar(pctOf(catSp, overall), catSp > overall ? 'var(--red)' : 'var(--pink)')}<span class="muted" style="font-size:12px">${pctOf(catSp, overall)}% of ${money(overall)} budget${rx ? ` (${rb.n} month${rb.n === 1 ? '' : 's'})` : ''} · ${catSp > overall ? `<span class="red">${money(catSp - overall)} over</span>` : `${money(overall - catSp)} left`}</span></div>` : ''}
         ${upcoming.length ? `<button class="collapse upbtn" data-act="toggleUp" aria-expanded="${!!ui.upOpen}"><span>Upcoming Transactions · <span class="red">${money(upTot)}</span></span>${svg(ui.upOpen ? 'chevUp' : 'chevDown', 18, 'currentColor', 2.5)}</button>
         ${ui.upOpen ? `<div style="display:flex;flex-direction:column;gap:4px;padding:4px 4px 0">${upcoming.map((t) => { const c = cat(t.category) || {}; const pc = c.parent ? cat(c.parent) : c; const d = E.diffDays(TODAY, t.date); return `<div class="row" style="gap:10px;min-height:44px"><span style="width:32px;height:32px;border-radius:16px;background:${(pc || {}).color || '#5E5A62'};display:flex;align-items:center;justify-content:center;flex:none">${svg((pc || {}).icon || 'repeat', 16, '#fff')}</span><span class="grow" style="display:flex;flex-direction:column"><b style="font-size:14px">${esc(t.title || c.name || 'Expense')}</b><span class="muted" style="font-size:12px">${E.fmtDay(t.date)} · in ${d} day${d === 1 ? '' : 's'} · ${esc(t.wallet)}</span></span><b class="red" style="font-size:14px">${money(t.amount)}</b></div>`; }).join('')}</div>` : ''}` : ''}
       </section>
@@ -742,7 +765,7 @@
         <div class="row" style="gap:16px;align-items:center">
           <svg width="132" height="132" viewBox="0 0 132 132" role="img" aria-label="Spending by category: ${rows.map((r) => `${esc(r.c.name)} ${pctTxt(r.amt, total)}`).join(', ') || 'none'}" style="flex:none"><g transform="rotate(-90 66 66)" fill="none" stroke-width="22">${arcs}</g>
             <text x="66" y="66" dominant-baseline="central" text-anchor="middle" fill="var(--text)" font-size="${ringFont(money(total))}" font-weight="800">${money(total)}</text></svg>
-          <div class="grow" style="display:flex;flex-direction:column;gap:8px">${rows.length ? rows.map((r) => `<div class="row" style="gap:8px;font-size:13px"><span class="dot" style="background:${r.c.color};width:10px;height:10px"></span><b class="grow">${esc(r.c.name)}</b><span class="muted">${pctTxt(r.amt, total)}</span></div>`).join('') : `<span class="muted small">No spending yet ${per === 'all' ? 'this month' : 'this pay'}.</span>`}</div>
+          <div class="grow" style="display:flex;flex-direction:column;gap:8px">${rows.length ? rows.map((r) => `<div class="row" style="gap:8px;font-size:13px"><span class="dot" style="background:${r.c.color};width:10px;height:10px"></span><b class="grow">${esc(r.c.name)}</b><span class="muted">${pctTxt(r.amt, total)}</span></div>`).join('') : `<span class="muted small">No spending yet ${rx ? 'in this range' : per === 'all' ? 'this month' : 'this pay'}.</span>`}</div>
         </div>
         ${rows.map((r) => { const subs = Object.entries(r.subs).filter(([sid]) => sid).map(([sid, a]) => ({ c: cat(sid), a })).filter((x) => x.c).sort((a, b) => b.a - a.a); const rest = r.subs[''] || 0; return `<div style="display:flex;flex-direction:column;gap:6px">
           <button class="row catrow" style="gap:12px" data-act="catTx" data-id="${r.c.id}" data-r="${rg.start}|${rg.end}" aria-label="${esc(r.c.name)} transactions"><span style="width:44px;height:44px;border-radius:22px;background:${r.c.color};display:flex;align-items:center;justify-content:center;flex:none">${svg(r.c.icon, 22, '#fff')}</span>
@@ -752,11 +775,11 @@
         </div>`; }).join('')}
       </section>
 `;
-    const view = S.settings.summaryView === 'budget' ? 'budget' : 'spend';
+    const top = rx && rx.kind !== 'custom' ? `<div class="tabs hscroll monthscroll" role="tablist" aria-label="Year" style="margin:0 -16px;padding:0 16px">${sumYears().map((y) => `<button role="tab" aria-selected="${y === rx.year}" class="${y === rx.year ? 'on' : ''}" data-act="rangeYear" data-v="${y}" style="flex:none;padding:0 18px">${y}</button>`).join('')}</div>` : monthChips(mk, 'month', !!rx);
     return `<section class="screen">
       <div class="between"><h1>Summary</h1><div class="seg" role="group" aria-label="Summary view"><button class="${view === 'spend' ? 'on' : ''}" data-act="sumView" data-v="spend" aria-pressed="${view === 'spend'}" style="padding:0 14px">Spend</button><button class="${view === 'budget' ? 'on' : ''}" data-act="sumView" data-v="budget" aria-pressed="${view === 'budget'}" style="padding:0 14px">Budget</button></div></div>
-      ${monthChips(mk, 'month')}
-      ${view === 'spend' ? `<div class="row" style="gap:4px;flex-wrap:wrap;justify-content:space-between"><button class="perbtn" data-act="perPick" aria-haspopup="dialog" aria-label="Choose period">${per === 'all' ? 'Budget month' : pays[per].label}: ${E.fmtShort(rg.start)} – ${E.fmtShort(rg.end)}${svg('chevDown', 16, 'currentColor', 2.5)}</button><button class="perbtn" data-act="walletPickSum" aria-haspopup="dialog" aria-label="Filter by account" style="${fw ? 'color:var(--pink)' : ''}">${fw ? esc(shortName(fw)) : 'All accounts'}${svg('chevDown', 16, 'currentColor', 2.5)}</button></div>` : `<p class="muted" style="margin:0;font-size:13px">Budget month: ${E.fmtShort(bm.start)} – ${E.fmtShort(bm.end)}</p>`}
+      ${view === 'spend' ? top : monthChips(mk, 'month')}
+      ${view === 'spend' ? `<div class="row" style="gap:4px;flex-wrap:wrap;justify-content:space-between"><button class="perbtn" data-act="perPick" aria-haspopup="dialog" aria-label="Choose period">${rx ? rx.label : per === 'all' ? 'Budget month' : pays[per].label}: ${rx && rx.kind === 'custom' ? fmtRange(rx.start, rx.end) : `${E.fmtShort(rg.start)} – ${E.fmtShort(rg.end)}`}${svg('chevDown', 16, 'currentColor', 2.5)}</button><button class="perbtn" data-act="walletPickSum" aria-haspopup="dialog" aria-label="Filter by account" style="${fw ? 'color:var(--pink)' : ''}">${fw ? esc(shortName(fw)) : 'All accounts'}${svg('chevDown', 16, 'currentColor', 2.5)}</button></div>` : `<p class="muted" style="margin:0;font-size:13px">Budget month: ${E.fmtShort(bm.start)} – ${E.fmtShort(bm.end)}</p>`}
       ${view === 'budget' ? summaryBudget(mk, listM, mtM) : spendView()}
     </section>`;
   }
@@ -771,12 +794,14 @@
     ]],
     ['Adding and editing', [
       ['How do I add a transaction?', 'Tap <b>+</b>. Pick Expense, Income or Transfer, then the category, the subcategory (if it has any), the account, and the amount. Tap <b>Review Transaction</b>, check the details, and tap <b>Save</b>. The keypad can do maths, e.g. 45.5×2+1.'],
+      ['How is the Transactions list organized?', 'Top to bottom: <b>Future Transactions</b> (dated after today), then <b>today\'s</b> transactions, which always stay showing, then <b>Past Transactions</b> (before today). Tap Future or Past to collapse it. Tomorrow, today\'s entries move into Past on their own.'],
       ['How do I make something recurring?', 'On the review page, tap <b>Recurring</b> and choose how often. Recurring transactions show under Future Transactions and in More → Subscriptions.'],
       ['How do I edit, skip or delete?', 'Tap a transaction to edit it. Swipe it to see ⋯ and the garbage can. For recurring ones: <b>Skip</b> skips one or more payments (undo by tapping a faded skipped payment), <b>Delete entry</b> removes just that one, <b>Delete all</b> removes it and every one after it.'],
       ['How do I filter transactions?', 'In Transactions, tap the funnel next to search. Pick any categories and accounts; tap a chip under the months to remove it.']
     ]],
     ['Budgets', [
-      ['How does the Budgets screen work?', 'Type your <b>Income</b>, <b>Savings</b> and <b>Debt</b> for the month. Income − Savings − Debt is your <b>Allocated Spend</b>. Your recurring bills are taken off first, then you give the rest to categories (<b>Discretionary Allocation</b>). <b>Left to allocate</b> is what is still unassigned. Tap a section header to collapse it. Tap <b>Save budgets</b> when done.'],
+      ['Can I see spending for longer than a month?', 'Yes. In <b>Summary → Spend</b>, tap the period under the months. <b>Month</b> shows the budget month or one pay. <b>Year</b> shows <b>Year to date</b> or a <b>Full year</b> (January to December budget months), and the year buttons at the top switch years. Its budget bar adds up each month\'s Allocated Spend. <b>Custom</b> lets you pick any From and To dates (or the last 3, 6 or 12 months); custom ranges show spending only, with no budget bar. Tap a month at the top to go back to one month.'],
+      ['How does the Budgets screen work?', 'Type your <b>Income</b>, <b>Savings</b> and <b>Debt</b> for the month. Income − Savings − Debt is your <b>Allocated Spend</b>. Your recurring bills are taken off first, then you give the rest to categories (<b>Discretionary Allocation</b>). <b>Left to allocate</b> is what is still unassigned. Income and spending categories with subcategories have an arrow to show them: leave the parent blank and it totals its subcategories, or type the parent and the subcategories split it up. Tap a section header to collapse it. Tap <b>Save budgets</b> when done.'],
       ['Do I need to budget the parent category?', 'No. In $ mode, if you leave a parent blank (e.g. Food) and fill in its subcategories, the parent becomes their total. If you type a parent amount, that is used instead, and subcategories cannot add up to more than it. In % mode the parent needs a number, because subcategories are a percent of it.'],
       ['What does the ↻ button do?', 'It repeats that amount every month until you change it, so you only type it once.'],
       ['How are recurring bills included?', 'Each category automatically gets its recurring bills for that month as a locked amount. The box is the extra you add on top. Income and Savings only count what you type; scheduled recurring amounts are shown beside them for comparison.'],
@@ -793,7 +818,7 @@
     ['Your data', [
       ['Is my data saved?', 'Yes. Everything saves on your phone as soon as you tap Save, and backs up to your Google Sheet when Data Sync is set up.'],
       ['How do I update the app?', 'Upload the new files to your GitHub repo, then fully close and reopen the app.'],
-      ['What does Close Month do?', 'It reviews the month (card payments, balances) and locks it so older months do not change by accident.']
+      ['What does Close Month do?', 'It reviews the month (card payments, balances) and locks it so older months do not change by accident. Each card shows its <b>Net balance</b>: carryover from last month + charges (including ones still scheduled this month) − payments made so far. A scheduled payment counts once its date arrives. After the month ends, the net balance becomes next month\'s carryover.']
     ]]
   ];
   function renderHelp(scr) {
@@ -1147,7 +1172,9 @@
   // amounts and percentages for every spend entry. Parents are a share of overall; subs a share of their parent.
   function budgetCalc(d, mk) {
     const R = recurIn(mk);
-    const inc = incCatsTop().reduce((t, c) => t + bnum(d.vals[c.id]), 0);
+    const incAmt = {}, incAuto = {}, incSub = {};
+    incCatsTop().forEach((c) => { const own = bnum(d.vals[c.id]), subs = r2(S.categories.filter((s) => s.parent === c.id).reduce((t, s) => t + bnum(d.vals[s.id]), 0)); incSub[c.id] = subs; if (own) incAmt[c.id] = r2(own); else { incAmt[c.id] = subs; incAuto[c.id] = subs > 0; } });
+    const inc = r2(Object.values(incAmt).reduce((t, v) => t + v, 0));
     const share = {};
     savW().forEach((w) => {
       const m = (d.gmode || {})[w.id] || 'month';
@@ -1177,7 +1204,7 @@
     const rec = r2(parents.reduce((t, p) => t + (R.cat[p.id] || 0), 0));
     const sumPct = overall ? (rec + sumAmt) / overall * 100 : 0;
     const left = (pid) => { const a = subsOf(pid).reduce((t, s) => t + amt[s.id], 0); return { amt: amt[pid] - a, pct: amt[pid] ? 100 - a / amt[pid] * 100 : 0 }; };
-    return { inc, sav, debt, share, overall, amt, pct, auto, sumAmt, rec, R, unAmt: r2(overall - rec - sumAmt), unPct: 100 - sumPct, left };
+    return { inc, incAmt, incAuto, incSub, sav, debt, share, overall, amt, pct, auto, sumAmt, rec, R, unAmt: r2(overall - rec - sumAmt), unPct: 100 - sumPct, left };
   }
   function budgetHint(d, k, id, parentName) {
     const rc = k.R.cat[id] || 0;
@@ -1186,6 +1213,16 @@
     if (!bnum(d.vals[id])) return '';
     if (d.basis === 'pct') return k.amt[id] ? money(k.amt[id]) : (parentName ? `Set ${parentName} first` : 'Add income first');
     return k.pct[id] ? `${fmtPct(k.pct[id])} of ${parentName || 'spend'}` : '';
+  }
+  function incHint(d, k, id) {
+    const ri = k.R.inc[id] || 0, sch = ri ? `Scheduled: ${money(ri)}` : '';
+    if (k.incAuto[id]) return `${money(k.incAmt[id])} · total of subcategories${sch ? ' · ' + sch : ''}`;
+    return sch;
+  }
+  function incLeft(d, k, id) {
+    if (k.incAuto[id] || !bnum(d.vals[id]) || !k.incSub[id]) return '';
+    const l = r2(k.incAmt[id] - k.incSub[id]);
+    return l < -0.004 ? `Subcategories are ${money(-l)} more than ${esc((cat(id) || {}).name || '')}` : `${money(l)} not in a subcategory`;
   }
   function unallocText(k) {
     if (!k.inc) return { main: 'Add your income above', cls: 'muted' };
@@ -1241,6 +1278,12 @@
             ${input(s.id, '—', unit)}${rep(s.id)}<span class="bchev"></span></div>`).join('') + `<div class="muted small bleft" data-left="${p.id}">${k.amt[p.id] ? `${money(lf.amt)} · ${fmtPct(lf.pct)} of ${esc(p.name)} not in a subcategory` : ''}</div>` : ''}
       </div>`;
     };
+    const incRow = (p) => {
+      const subs = S.categories.filter((s) => s.parent === p.id), open = !!d.open[p.id];
+      return `<div class="brow-card" style="display:flex;flex-direction:column;gap:2px"><div class="brow"><span class="dot" style="background:${p.color};width:10px;height:10px"></span><span class="grow bname"><b>${esc(p.name)}</b><span class="muted small" data-ihint="${p.id}">${incHint(d, k, p.id)}</span></span>${input(p.id, '—', '$')}${rep(p.id)}
+        ${subs.length ? `<button class="iconbtn bchev" data-act="budgetToggle" data-id="${p.id}" aria-label="${open ? 'Hide' : 'Show'} ${esc(p.name)} subcategories" aria-expanded="${open}">${svg(open ? 'chevUp' : 'chevDown', 18, 'var(--muted)')}</button>` : '<span class="bchev"></span>'}</div>
+        ${subs.length && open ? subs.map((s) => `<div class="brow sub"><span class="dot" style="background:${s.color};width:8px;height:8px"></span><span class="grow bname"><span style="font-weight:700">${esc(s.name)}</span><span class="muted small" data-ihint="${s.id}">${incHint(d, k, s.id)}</span></span>${input(s.id, '—', '$')}${rep(s.id)}<span class="bchev"></span></div>`).join('') + `<div class="muted small bleft" data-ileft="${p.id}">${incLeft(d, k, p.id)}</div>` : ''}</div>`;
+    };
     const yr = mk.slice(0, 4);
     const savRow = (w) => {
       const m = d.gmode[w.id] || 'month', yearly = m !== 'month';
@@ -1264,7 +1307,7 @@
       <div class="tabs hscroll monthscroll" role="tablist" aria-label="Budget month" style="margin:0 -16px;padding:0 16px">${keys.map((k) => (k.endsWith('-01') && k !== keys[0] ? `<span class="yearmark" aria-hidden="true">${k.slice(0, 4)}</span>` : '') + `<button role="tab" aria-selected="${k === mk}" aria-label="${mname(k)} ${k.slice(0, 4)}" class="${k === mk ? 'on' : ''}" data-act="budgetMonth" data-v="${k}" style="flex:none;padding:0 18px">${mname(k)}</button>`).join('')}</div>
       <div class="between"><span class="muted small" style="display:flex;align-items:center;gap:6px">${svg('repeat', 16, 'var(--pink)')} = same every month until you change it</span>${mk > first ? `<button class="chip" style="height:36px" data-act="budgetCopy">Copy ${mname(prevK)}</button>` : ''}</div>
       <div class="card" style="gap:6px" id="bsum">${budgetSumHtml(k)}</div>
-      ${bsec('inc', 'Income', k.inc, `<div class="card" style="gap:4px">${incCatsTop().map((p) => { const ri = k.R.inc[p.id] || 0; return `<div class="brow"><span class="dot" style="background:${p.color};width:10px;height:10px"></span><span class="grow bname"><b>${esc(p.name)}</b>${ri ? `<span class="muted small">Scheduled: ${money(ri)}</span>` : ''}</span>${input(p.id, '—', '$')}${rep(p.id)}</div>`; }).join('')}</div>`)}
+      ${bsec('inc', 'Income', k.inc, `<div class="card" style="gap:4px">${incCatsTop().map(incRow).join('')}</div>`)}
       ${bsec('sav', 'Savings', k.sav, `<div class="card" style="gap:0;padding-top:4px;padding-bottom:4px">${savW().map(savRow).join('') || '<span class="muted small">No savings accounts yet.</span>'}</div>`)}
       ${bsec('debt', 'Debt', k.debt, `<p class="muted small" style="margin:0">Extra you plan to pay toward card carryover and loans this month.</p>
       <div class="card" style="gap:4px">${debtW().map((w) => { const owed = E.balances(S, TODAY)[w.name] || 0; return `<div class="brow"><span class="dot" style="background:${TYPE_COLOR[w.type]};width:10px;height:10px"></span><span class="grow bname"><b>${esc(w.name)}</b><span class="muted small">${owed > 0.004 ? `Owes ${money(owed)}` : 'Paid off'}</span></span>${input('debt:' + w.id, '—', '$')}${rep('debt:' + w.id)}</div>`; }).join('') || '<span class="muted small">No credit cards or loans.</span>'}</div>`)}
@@ -1302,6 +1345,10 @@
       if (el) el.textContent = budgetHint(d, k, c.id, c.parent ? (cat(c.parent) || {}).name : '');
       const lf = document.querySelector(`[data-left="${c.id}"]`);
       if (lf) { const l = k.left(c.id); lf.textContent = k.amt[c.id] ? `${money(l.amt)} · ${fmtPct(l.pct)} of ${c.name} not in a subcategory` : ''; }
+    });
+    S.categories.filter((c) => c.type === 'income').forEach((c) => {
+      const el = document.querySelector(`[data-ihint="${c.id}"]`); if (el) el.textContent = incHint(d, k, c.id);
+      const lf = document.querySelector(`[data-ileft="${c.id}"]`); if (lf) lf.textContent = incLeft(d, k, c.id);
     });
     document.querySelectorAll('.brep').forEach((b) => b.classList.toggle('hide', !bnum(d.vals[b.dataset.id])));
     const bs = document.getElementById('bsum'); if (bs) bs.innerHTML = budgetSumHtml(k);
@@ -1460,10 +1507,25 @@
     const inMonth = S.transactions.filter((t) => !t.deleted && t.date >= bm.start && t.date <= bm.end);
     const inv = S.wallets.filter((w) => w.type === 'savings');
     const debts = S.wallets.filter((w) => w.type === 'credit' || w.type === 'loan');
+    // Net balance = carryover + charges so far + charges still scheduled this month − payments made so far.
+    // Payments (and credits) only count once their date arrives; scheduled charges count right away.
+    const monthAll = E.transactionsInRange(S, bm.start, bm.end);
     const card = (w) => {
-      const charges = inMonth.filter((t) => t.wallet === w.name && t.type === 'expense').reduce((x, t) => x + Number(t.amount), 0);
-      const pays = inMonth.filter((t) => t.toWallet === w.name && t.type === 'transfer').reduce((x, t) => x + Number(t.amount), 0);
-      return { w, carry: startBal[w.name] || 0, charges, pays, end: endBal[w.name] || 0 };
+      let charges = 0, sched = 0, pays = 0;
+      monthAll.forEach((t) => {
+        if (t.date < (w.openingDate || '0000')) return;
+        const a = Number(t.amount) || 0, later = t.date > asOf;
+        if (t.wallet === w.name) {
+          if (t.type === 'expense' || t.type === 'transfer') { if (later) sched += a; else charges += a; } // purchases, or money moved out of the card
+          else if (later) return;
+          else if (t.type === 'income') pays += a; // refunds or income landing on the card
+          else if (t.type === 'adjustment') { if (a > 0) pays += a; else charges -= a; }
+        }
+        if (t.type === 'transfer' && t.toWallet === w.name && !later) pays += a;
+      });
+      charges = r2(charges); sched = r2(sched); pays = r2(pays);
+      const carry = startBal[w.name] || 0;
+      return { w, carry, charges, sched, pays, end: r2(carry + charges + sched - pays) };
     };
     const cards = debts.map(card);
     const carryTotal = cards.reduce((x, c) => x + Math.max(0, c.end), 0);
@@ -1478,16 +1540,18 @@
       </section>
       <section class="card" style="gap:10px">
         <h2 class="ctitle">2 · Cards &amp; loans</h2>
-        ${(() => { const owed = cards.reduce((x, c) => x + Math.max(0, c.carry + c.charges), 0), paid = cards.reduce((x, c) => x + Math.min(c.pays, Math.max(0, c.carry + c.charges)), 0); const pc = owed > 0 ? Math.round(paid / owed * 100) : 100;
+        ${ended ? '' : `<p class="muted small" style="margin:0">Net balance = carryover + charges (including ones still scheduled this month) − payments made so far. Scheduled payments count on their date.</p>`}
+        ${(() => { const owed = cards.reduce((x, c) => x + Math.max(0, c.carry + c.charges + c.sched), 0), paid = cards.reduce((x, c) => x + Math.min(c.pays, Math.max(0, c.carry + c.charges + c.sched)), 0); const pc = owed > 0 ? Math.round(paid / owed * 100) : 100;
           return owed > 0.004 ? `<div style="display:flex;flex-direction:column;gap:6px;padding-bottom:8px;border-bottom:1px solid var(--line)"><div class="between" style="align-items:baseline"><span class="muted small">Paid this month</span><span><b class="${pc >= 100 ? 'green' : ''}" style="font-size:20px">${money(paid)}</b><span class="muted"> of ${money(owed)} · ${pc}%</span></span></div>${bar(pc, 'var(--green)', 10)}<span class="muted" style="font-size:12px">${pc >= 100 ? 'Every card and loan is paid off for the month.' : `${money(owed - paid)} still owing across your cards and loans.`}</span></div>` : ''; })()}
-        ${cards.map((c) => { const due = Math.max(0, c.carry + c.charges), pc = due > 0 ? Math.min(100, Math.round(c.pays / due * 100)) : 100; return `<div style="display:flex;flex-direction:column;gap:4px">
+        ${cards.map((c) => { const due = Math.max(0, c.carry + c.charges + c.sched), pc = due > 0 ? Math.min(100, Math.round(c.pays / due * 100)) : 100; return `<div style="display:flex;flex-direction:column;gap:4px">
           <div class="between"><b>${esc(c.w.name)}</b>${!closed && c.end > 0.004 ? `<button class="chip" style="height:36px" data-act="payOpen" data-id="${c.w.id}">Pay</button>` : due > 0.004 ? '<span class="green small" style="font-weight:800">Paid off</span>' : ''}</div>
           ${due > 0.004 ? `${bar(pc, 'var(--green)', 6)}<span class="muted" style="font-size:12px">${money(Math.min(c.pays, due))} of ${money(due)} paid · ${pc}%</span>` : ''}
           <div class="lines" style="font-size:13px">
             <span class="between"><span>Carryover from last month</span><span>${money(c.carry)}</span></span>
-            <span class="between"><span>Charges this month</span><span class="red">+ ${money(c.charges)}</span></span>
-            <span class="between"><span>Payments this month</span><span class="green">− ${money(c.pays)}</span></span>
-            <span class="between" style="color:var(--text);font-weight:800;border-top:1px solid var(--line);padding-top:4px"><span>${c.end > 0.004 ? 'Carries over' : c.carry + c.charges > 0.004 ? 'Paid off' : 'Nothing owing'}</span><span>${money(Math.max(0, c.end))}</span></span>
+            <span class="between"><span>${ended ? 'Charges this month' : 'Charges so far'}</span><span class="red">+ ${money(c.charges)}</span></span>
+            ${c.sched > 0.004 ? `<span class="between"><span>Scheduled charges</span><span class="red">+ ${money(c.sched)}</span></span>` : ''}
+            <span class="between"><span>${ended ? 'Payments &amp; credits' : 'Payments so far'}</span><span class="green">− ${money(c.pays)}</span></span>
+            <span class="between" style="color:var(--text);font-weight:800;border-top:1px solid var(--line);padding-top:4px"><span>${c.end > 0.004 ? 'Net balance' : c.end < -0.004 ? 'Credit on the card' : c.carry + c.charges + c.sched > 0.004 ? 'Paid off' : 'Nothing owing'}</span><span>${money(Math.abs(c.end))}</span></span>
           </div></div>`; }).join('') || '<p class="muted small" style="margin:0">No cards or loans.</p>'}
       </section>
       <section class="card" style="gap:8px">
@@ -1790,12 +1854,35 @@
       </div></div>`;
     },
     perPick: () => {
-      const bm = E.budgetMonth(S.schedule, ui.month, hs());
-      const cur = ui.sumPeriod != null && ui.sumPeriod < bm.pays.length ? ui.sumPeriod : 'all';
-      const opt = (v, label, a, b) => `<button class="acctrow" data-act="sumPeriod" data-v="${v}" role="radio" aria-checked="${cur === v}"><span class="ring" style="border-color:var(--pink);background:${cur === v ? 'var(--pink)' : 'transparent'}"></span><b class="grow" style="text-align:left">${label}</b><span class="muted">${E.fmtShort(a)} – ${E.fmtShort(b)}</span></button>`;
+      const bm = E.budgetMonth(S.schedule, ui.month, hs()), rx = sumRange();
+      const tab = ui.perTab || (rx ? (rx.kind === 'custom' ? 'custom' : 'year') : 'month');
+      const cur = rx ? null : ui.sumPeriod != null && ui.sumPeriod < bm.pays.length ? ui.sumPeriod : 'all';
+      const dot = (on) => `<span class="ring" style="border-color:var(--pink);background:${on ? 'var(--pink)' : 'transparent'}"></span>`;
+      const opt = (act, v, on, label, a, b) => `<button class="acctrow" data-act="${act}" data-v="${v}" role="radio" aria-checked="${on}">${dot(on)}<b class="grow" style="text-align:left">${label}</b><span class="muted">${a ? `${E.fmtShort(a)} – ${E.fmtShort(b)}` : ''}</span></button>`;
+      const seg = `<div class="seg full" role="tablist" aria-label="Range type" style="background:var(--bg)">${[['month', 'Month'], ['year', 'Year'], ['custom', 'Custom']].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" class="${tab === k ? 'on' : ''}" data-act="perTab" data-v="${k}">${l}</button>`).join('')}</div>`;
+      let body = '';
+      if (tab === 'month') {
+        body = `<span class="ml2" style="margin:0 4px -6px">${esc(monthName(ui.month))} budget month</span>
+        <div class="acctgroup" style="border-color:var(--pink)" role="radiogroup">${opt('sumPeriod', 'all', cur === 'all', 'Budget month', bm.start, bm.end)}${bm.pays.map((p, i) => opt('sumPeriod', i, cur === i, p.label, p.start, p.end)).join('')}</div>
+        <p class="muted" style="margin:0;font-size:13px">Change the month with the month buttons at the top of Summary.</p>`;
+      } else if (tab === 'year') {
+        const now = budgetYearNow(), y = ui.perYear || (rx && rx.year) || now, sp = yearSpan(y);
+        const pick = rx && rx.kind !== 'custom' && rx.year === y ? rx.kind : null;
+        body = `<div class="hscroll" role="radiogroup" aria-label="Year">${sumYears().map((v) => `<button class="chip ${v === y ? 'on' : ''}" role="radio" aria-checked="${v === y}" data-act="perYear" data-v="${v}">${v}</button>`).join('')}</div>
+        <div class="acctgroup" style="border-color:var(--pink)" role="radiogroup">${y === now ? opt('rangeSet', 'ytd|' + y, pick === 'ytd', 'Year to date', sp.start, TODAY < sp.end ? TODAY : sp.end) : ''}${opt('rangeSet', 'year|' + y, pick === 'year', 'Full year', sp.start, sp.end)}</div>
+        <p class="muted" style="margin:0;font-size:13px">${y} runs from the January budget month to the December budget month.</p>`;
+      } else {
+        const c = rx && rx.kind === 'custom' ? rx : null, back = (n) => { const p = E.parse(TODAY); let m = p.m - n, yy = p.y; while (m < 1) { m += 12; yy -= 1; } return E.addDays(E.ymd(yy, m, Math.min(p.d, E.daysInMonth(yy, m))), 1); };
+        body = `<div class="row" style="gap:10px;align-items:flex-end">
+          <label class="field stackfield grow" style="background:var(--card2)"><span class="lbl">From</span><input id="rgfrom" style="width:100%" type="date" value="${c ? c.start : back(3)}"></label>
+          <label class="field stackfield grow" style="background:var(--card2)"><span class="lbl">To</span><input id="rgto" style="width:100%" type="date" value="${c ? c.end : TODAY}"></label></div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${[3, 6, 12].map((n) => `<button class="chip" data-act="rangePreset" data-v="${back(n)}">Last ${n} months</button>`).join('')}</div>
+        <p class="warn" id="rgwarn" style="margin:0"></p>
+        <button class="btn primary" data-act="rangeCustom">Show this range</button>`;
+      }
       return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-label="Choose period" data-stop="1">
         <div class="between"><h3>Show</h3><button class="iconbtn" style="background:transparent" data-act="closeSheet" aria-label="Close">${svg('close')}</button></div>
-        <div class="acctgroup" style="border-color:var(--pink)" role="radiogroup">${opt('all', 'Budget month', bm.start, bm.end)}${bm.pays.map((p, i) => opt(i, p.label, p.start, p.end)).join('')}</div>
+        ${seg}${body}
       </div></div>`;
     },
     roomPick: () => { const regs = savW().filter((w) => walletKind(w) !== 'regular'); return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-label="Contribution room accounts" data-stop="1">
@@ -2013,11 +2100,22 @@
     const f = ui.form;
     switch (a) {
       case 'tab': ui.tab = v; ui.stack = []; ui.recenter = true; render(); window.scrollTo(0, 0); break;
-      case 'month': ui.month = v; render(); break;
+      case 'month': ui.month = v; ui.sumRange = null; render(); break;
       case 'sumView': S.settings.summaryView = v; render(); save('settings'); break;
       case 'editBudgets': push({ name: 'budgets', month: v }); break;
-      case 'sumPeriod': ui.sumPeriod = v === 'all' ? null : Number(v); ui.sheet = null; render(); break;
-      case 'perPick': ui.sheet = { name: 'perPick' }; render(); break;
+      case 'sumPeriod': ui.sumPeriod = v === 'all' ? null : Number(v); ui.sumRange = null; ui.sheet = null; render(); break;
+      case 'perTab': ui.perTab = v; render(); break;
+      case 'perYear': ui.perYear = v; render(); break;
+      case 'rangeSet': { const [kind, year] = v.split('|'); ui.sumRange = { kind, year }; ui.sheet = null; render(); break; }
+      case 'rangeYear': ui.sumRange = { kind: v === budgetYearNow() ? 'ytd' : 'year', year: v }; render(); break;
+      case 'rangePreset': ui.sumRange = { kind: 'custom', start: v, end: TODAY }; ui.sheet = null; render(); break;
+      case 'rangeCustom': {
+        const a = document.getElementById('rgfrom').value, b = document.getElementById('rgto').value, w = document.getElementById('rgwarn');
+        if (!a || !b) { w.textContent = 'Pick both dates.'; break; }
+        if (a > b) { w.textContent = 'From needs to be on or before To.'; break; }
+        ui.sumRange = { kind: 'custom', start: a, end: b }; ui.sheet = null; render(); break;
+      }
+      case 'perPick': ui.perTab = null; ui.perYear = null; ui.sheet = { name: 'perPick' }; render(); break;
       case 'acctOpen': push({ name: 'acct', id }); break;
       case 'acctMore': top.more = true; render(); break;
       case 'addFor': { const w = S.wallets.find((x) => x.id === id); ui.form = newForm({}); ui.form.wallet = w.name; if (w.type === 'savings') ui.form.type = 'income'; push({ name: 'add' }); break; }
@@ -2122,6 +2220,7 @@
       case 'nwToggle': { const w = S.wallets.find((x) => x.id === id); w.inNetWorth = !w.inNetWorth; await save('wallets'); render(); break; }
       case 'togglePays': ui.paysOpen = !ui.paysOpen; render(); break;
       case 'toggleFuture': ui.futureOpen = !ui.futureOpen; render(); break;
+      case 'togglePast': ui.pastOpen = !ui.pastOpen; render(); break;
       case 'add': openForm({}); ui.form.catId = null; ui.form.subId = null; ui.sheet = { name: 'wiz', step: 'cat', hist: [] }; render(); break;
       case 'wizType': { f.type = v; f.catId = null; f.subId = null; if (v === 'transfer') { ui.sheet.hist = ['cat']; ui.sheet.step = 'acct'; } render(); break; }
       case 'wizCat': f.catId = v; f.subId = null; wizGo(S.categories.some((c) => c.parent === v) ? 'sub' : 'acct'); break;
@@ -2278,6 +2377,7 @@
           if (!bnum(d.vals[p.id])) { if (d.basis === 'pct') problems.push(`${p.name}: in % mode, set ${p.name} first; subcategories are a percent of it. Or switch to $ to have ${p.name} total its subcategories.`); }
           else if (k.left(p.id).amt < -0.004) problems.push(`${p.name}: subcategories add up to more than ${p.name}.`);
         });
+        incCatsTop().forEach((p) => { if (bnum(d.vals[p.id]) && k.incSub[p.id] > k.incAmt[p.id] + 0.004) problems.push(`${p.name}: income subcategories add up to more than ${p.name}.`); });
         if (problems.length) { document.getElementById('bwarn').innerHTML = problems.map(esc).join('<br>'); break; }
         const mk = top.month, out = {};
         if (!k.inc && bnum(d.vals.overall)) out.overall = { amount: r2(bnum(d.vals.overall)) }; // older typed-in overall stays until income is set
