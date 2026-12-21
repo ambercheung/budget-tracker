@@ -232,30 +232,38 @@
   let debtCache = null;
   const isDebt = (state, name) => ['credit', 'loan'].includes(walletType(state, name));
   function debtSig(state) {
-    return state.transactions.length + '|' + state.rules.length + '|' + (state.skips || []).length + '|' +
+    return state.transactions.length + '|' + state.rules.length + '|' + (state.skips || []).length + '|' + JSON.stringify(state.schedule || null) + '|' +
       state.wallets.map((w) => `${w.name}:${w.type}:${w.opening}:${w.openingDate || ''}`).join(',');
   }
+  // Carryover paid: a payment from a bank account into a card or loan counts as money out only for the part
+  // that pays what was owed when that budget month started (the carryover, which includes any opening balance).
+  // Payments are applied oldest first within the month; anything beyond the carryover pays this month's
+  // purchases, which already counted when they were made, so it counts as nothing.
   function buildDebt(state) {
-    const map = new Map(), left = {}, opened = {};
-    state.wallets.forEach((w) => { if (w.type === 'credit' || w.type === 'loan') { left[w.name] = Math.max(0, Number(w.opening) || 0); opened[w.name] = w.openingDate || '0000'; } });
-    if (!Object.keys(left).length) return map;
+    const map = new Map(), opened = {};
+    state.wallets.forEach((w) => { if (w.type === 'credit' || w.type === 'loan') opened[w.name] = w.openingDate || '0000'; });
+    if (!Object.keys(opened).length) return map;
+    const ctx = ctxOf(state);
     const real = state.transactions.filter((t) => !t.deleted);
     const now = fromDate(new Date(Date.UTC(new Date().getFullYear(), new Date().getMonth(), new Date().getDate())));
     let first = now, last = now;
     real.forEach((t) => { if (t.date < first) first = t.date; if (t.date > last) last = t.date; });
     state.rules.forEach((r) => { if (r.start && r.start < first) first = r.start; });
     const list = transactionsInRange(state, first, addDays(last, 800)).slice().reverse(); // oldest first
+    const left = {}, balAt = {};
     list.forEach((t) => {
+      if (t.type !== 'transfer' || !(t.toWallet in opened) || t.date < opened[t.toWallet]) return;
       const a = Number(t.amount) || 0;
-      if (t.type === 'adjustment' && t.wallet in left && t.date >= opened[t.wallet]) {
-        left[t.wallet] = Math.max(0, left[t.wallet] - a); // a correction that raises the amount owed is untracked debt
-      } else if (t.type === 'transfer' && t.toWallet in left && t.date >= opened[t.toWallet]) {
-        const part = Math.min(a, left[t.toWallet]);
-        if (part <= 0) return;
-        left[t.toWallet] -= part;
-        if (t.wallet in left) left[t.wallet] += part;                 // balance transfer between cards: still owed
-        else if (walletType(state, t.wallet) === 'bank') map.set(t.id, Math.round(part * 100) / 100);
+      const key = monthKeyFor(ctx.schedule, t.date, ctx.holidaySet), lk = t.toWallet + '|' + key;
+      if (!(lk in left)) {
+        const before = addDays(budgetMonth(ctx.schedule, key, ctx.holidaySet).start, -1);
+        if (!balAt[before]) balAt[before] = balances(state, before);
+        left[lk] = Math.max(0, balAt[before][t.toWallet] || 0);
       }
+      const part = Math.min(a, left[lk]);
+      if (part <= 0) return;
+      left[lk] -= part;
+      if (walletType(state, t.wallet) === 'bank') map.set(t.id, Math.round(part * 100) / 100);
     });
     return map;
   }
@@ -305,13 +313,13 @@
     const move = (name, delta) => { if (!(name in bal)) return; bal[name] += owed(name) ? -delta : delta; };
     state.transactions.forEach((t) => {
       if (t.deleted || t.date > today) return;
-      const w = state.wallets.find((x) => x.name === t.wallet);
-      if (w && t.date < (w.openingDate || '0000')) return;
       const a = Number(t.amount) || 0;
-      if (t.type === 'income') move(t.wallet, a);
-      else if (t.type === 'expense') move(t.wallet, -a);
-      else if (t.type === 'transfer') { move(t.wallet, -a); move(t.toWallet, a); }
-      else if (t.type === 'adjustment') move(t.wallet, a);
+      // each account only counts entries on or after its own start (as-of) date
+      const live = (name) => { const w = state.wallets.find((x) => x.name === name); return !w || t.date >= (w.openingDate || '0000'); };
+      if (t.type === 'income') { if (live(t.wallet)) move(t.wallet, a); }
+      else if (t.type === 'expense') { if (live(t.wallet)) move(t.wallet, -a); }
+      else if (t.type === 'transfer') { if (live(t.wallet)) move(t.wallet, -a); if (live(t.toWallet)) move(t.toWallet, a); }
+      else if (t.type === 'adjustment') { if (live(t.wallet)) move(t.wallet, a); }
     });
     Object.keys(bal).forEach((k) => { bal[k] = Math.round(bal[k] * 100) / 100 + 0; });
     return bal;

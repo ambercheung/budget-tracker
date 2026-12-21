@@ -213,7 +213,7 @@
   const goBack = () => { if (!ui.stack.length) return; if (useHistory) history.back(); else { ui.stack.pop(); render(); } };
   const leaveTo = (n) => { if (useHistory) history.go(-n); };
   // In-app confirm (browser confirm() is blocked in some frames).
-  function ask(message, yesLabel, onYes) { ui.sheet = { name: 'confirm', message, yesLabel, onYes }; render(); }
+  function ask(message, yesLabel, onYes, opts) { ui.sheet = { name: 'confirm', message, yesLabel, onYes, noLabel: opts && opts.noLabel, plain: !!(opts && opts.plain) }; render(); }
 
   // ---------- data actions ----------
   async function postDue() {
@@ -383,6 +383,7 @@
       <section style="background:var(--card);border-radius:14px;overflow:hidden">
         <button class="collapse" style="background:transparent;height:40px;color:var(--muted);font-size:13px;font-weight:700" data-act="togglePays" aria-expanded="${ui.paysOpen}" aria-label="Show Pay 1 and Pay 2">${E.fmtShort(bm.start)} – ${E.fmtShort(bm.end)}${svg(ui.paysOpen ? 'chevUp' : 'chevDown', 18, 'currentColor', 2.5)}</button>
         <div class="bar3" style="height:44px;align-items:center;font-size:16px" aria-label="Month: income, expenses, remaining"><span class="green">▴ ${money(mt.income)}</span><span class="red">▾ ${money(mt.out)}</span><span>= ${mt.remaining < 0 ? '−' : ''}${money(mt.remaining)}</span></div>
+        ${mt.debt > 0.004 ? `<p class="muted" style="margin:-6px 0 6px;padding:0 16px;font-size:12px">Includes ${money(mt.debt)} carried over</p>` : ''}
         ${ui.paysOpen ? `<div style="display:flex;flex-direction:column;gap:8px;padding:0 8px 8px">${pays.map((p) => `
           <div style="background:var(--card2);border-radius:12px;padding:8px 6px 10px;display:flex;flex-direction:column;gap:6px">
             <div class="between" style="padding:0 8px;font-size:13px"><b>${p.label}</b><span style="color:var(--soft)">${E.fmtShort(p.start)} – ${E.fmtShort(p.end)}</span></div>
@@ -641,7 +642,9 @@
     const catSp = r2(mt.recurring + mt.discretionary);
     const paidTo = (w) => list.filter((t) => t.type === 'transfer' && t.toWallet === w.name).reduce((x, t) => x + Number(t.amount), 0);
     const debts = debtW().filter((w) => budgetAmt('debt:' + w.id, mk) > 0).map((w) => ({ w, b: budgetAmt('debt:' + w.id, mk), a: paidTo(w) }));
-    const goalRow = (name, a, b, color) => { const pc = pctOf(a, b); return `<div style="display:flex;flex-direction:column;gap:4px"><div class="between" style="font-size:13px"><b>${esc(name)}</b><span class="muted">${money(a)} / ${money(b)} · ${pc}%</span></div>${bar(pc, color)}</div>`; };
+    // each Accounts row also says how far it is from the plan
+    const vary = (a, b, kind) => { const d = r2(a - b); if (Math.abs(d) < 0.005) return '<span class="muted">On target</span>'; if (d > 0) return `<span class="green">${money(d)} more than planned</span>`; return `<span class="muted">${money(-d)} ${kind === 'inc' ? 'less than planned' : 'to go'}</span>`; };
+    const goalRow = (name, a, b, color, kind) => { const pc = pctOf(a, b); return `<div style="display:flex;flex-direction:column;gap:4px"><div class="between" style="font-size:13px"><b>${esc(name)}</b><span class="muted">${money(a)} / ${money(b)} · ${pc}%</span></div>${bar(pc, color)}<div style="font-size:12px;text-align:right">${vary(a, b, kind)}</div></div>`; };
     return `
       ${(() => {
         const sumA = (xs) => xs.reduce((t, x) => t + x.a, 0), sumB = (xs) => xs.reduce((t, x) => t + x.b, 0);
@@ -652,7 +655,7 @@
         ${overall ? prog(catSp, overall, true) : `<p class="muted small" style="margin:0">No overall budget for ${monthName(mk)}.</p>`}
         <button class="acctsbtn" data-act="sumAcct" aria-expanded="${open}"><span class="grow" style="display:flex;flex-direction:column;gap:3px;text-align:left"><b style="font-size:15px">Accounts</b><span class="muted" style="font-size:12px">${parts.join(' · ') || 'No income, savings or debt budgets'}</span></span>${svg(open ? 'chevUp' : 'chevDown', 18, 'var(--muted)', 2.5)}</button>
         ${open ? `<div style="display:flex;flex-direction:column;gap:12px;padding-top:4px">
-          ${incomeRows.length ? sub('INCOME') + incomeRows.map((r) => goalRow(r.c.name, r.a, r.b, 'var(--green)')).join('') : ''}
+          ${incomeRows.length ? sub('INCOME') + incomeRows.map((r) => goalRow(r.c.name, r.a, r.b, 'var(--green)', 'inc')).join('') : ''}
           ${goals.length ? sub('SAVINGS') + goals.map((g) => goalRow(g.w.name, g.a, g.b, 'var(--pink)')).join('') : ''}
           ${debts.length ? sub('DEBT') + debts.map((g) => goalRow(g.w.name, g.a, g.b, 'var(--loan)')).join('') : ''}
           ${parts.length ? '' : '<span class="muted small">Set these in Budgets.</span>'}
@@ -682,7 +685,9 @@
         </section>`; })()}
       <section class="card" style="gap:14px" aria-label="Category budgets">
         <h2 class="ctitle">Categories</h2>
-        ${budgeted.length ? budgeted.map((p) => {
+        ${budgeted.length ? budgeted.map((p) => ({ p, b: catBudget(p.id, mk), a: spentIn(p.id) }))
+          // categories that need attention first: over budget (most over first), then the most used
+          .sort((x, y) => { const ox = x.a - x.b, oy = y.a - y.b; if ((ox > 0.004) !== (oy > 0.004)) return ox > 0.004 ? -1 : 1; if (ox > 0.004) return oy - ox; return (y.b ? y.a / y.b : 0) - (x.b ? x.a / x.b : 0); }).map(({ p }) => {
           const b = catBudget(p.id, mk), a = spentIn(p.id), rc = recCat(p.id, mk);
           const subs = S.categories.filter((x) => x.parent === p.id && catBudget(x.id, mk) > 0);
           return `<div style="display:flex;flex-direction:column;gap:6px">
@@ -802,7 +807,7 @@
       ['How do I pick a year on Home?', 'Use the year dropdown at the top right. It covers the January to December budget months of that year, counted up to today.']
     ]],
     ['Adding and editing', [
-      ['How do I add a transaction?', 'Tap <b>+</b>. Pick Expense, Income or Transfer, then the category, the subcategory (if it has any), the account, and the amount. Tap <b>Review Transaction</b>, check the details, and tap <b>Save</b>. The keypad can do maths, e.g. 45.5×2+1.'],
+      ['How do I add a transaction?', 'Tap <b>+</b>. Pick Expense, Income or Transfer, then the category, the subcategory (if it has any), the account, and the amount. Tap <b>Review Transaction</b>, check the details, and tap <b>Save</b>. The keypad can do maths, e.g. 45.5×2+1. For an expense, <b>Budget: $X remaining</b> above Title shows what\'s left this month in that subcategory (or its category if the subcategory has no budget).'],
       ['How is the Transactions list organized?', 'Top to bottom: <b>Future Transactions</b> (dated after today), then <b>today\'s</b> transactions, which always stay showing, then <b>Past Transactions</b> (before today). Tap Future or Past to collapse it. Tomorrow, today\'s entries move into Past on their own.'],
       ['How do I make something recurring?', 'On the review page, tap <b>Recurring</b> and choose how often. Recurring transactions show under Future Transactions and in More → Subscriptions.'],
       ['How do I edit, skip or delete?', 'Tap a transaction to edit it. Swipe it to see ⋯ and the garbage can. For recurring ones: <b>Skip</b> skips one or more payments (undo by tapping a faded skipped payment), <b>Delete entry</b> removes just that one, <b>Delete all</b> removes it and every one after it.'],
@@ -818,16 +823,17 @@
       ['What does Home show for a goal past this year?', 'For a Custom goal that ends after December, the Home savings goal is where you need to be by December to stay on track, not the final target.']
     ]],
     ['Accounts, transfers and debt', [
-      ['How do I pay a credit card or loan?', 'Open the card in More → Accounts and tap <b>Pay card</b>, or add a <b>Transfer</b> from Chequing to it. Pick the amount, account and date (it can be in the future). Dates before the account\'s start date are not allowed, because they would not count. Purchases you entered were already counted as spend, so paying them off is not counted again. Paying a balance from before you started using the app counts as spend, so plan it in Budgets → Debt.'],
+      ['How do I pay a credit card or loan?', 'Open the card in More → Accounts and tap <b>Pay card</b>, or add a <b>Transfer</b> from Chequing to it. Pick the amount, account and date (it can be in the future). Dates before the account\'s start date are not allowed, because they would not count. The From account starts on your bank account. Each payment first pays what the card owed when the budget month started (the carryover). That part comes off Money remaining in the month and pay you make the payment, and the month bar says <b>Includes $X carried over</b>. Anything beyond the carryover pays this month\'s purchases, which already counted when you bought them, so it isn\'t counted again.'],
       ['Does money left over carry to next month?', 'Not in Money remaining: each budget month starts fresh. The money is still in your account balance and net worth. Move it to savings with a transfer if you want it counted as savings.'],
       ['How do savings transfers count?', 'Moving money into savings comes off Money remaining and counts toward that month\'s savings. Moving it back out of savings adds it back.'],
       ['How do I fix a balance?', 'Open the account and use the balance correction. If the date is before the account\'s start date, it sets the starting balance instead.'],
+      ['What if I add something dated before an account\'s start date?', 'Each account only counts entries on or after its own start (as-of) date, because its starting balance already includes anything earlier. The app warns you before saving such an entry: <b>Change date</b>, or <b>Save anyway</b> if the balance you typed already includes it. In a transfer, each account checks its own date.'],
       ['How does contribution room work?', 'Set an account type (TFSA, RRSP or FHSA) and its contribution room in More → Accounts. Accounts of the same type share one room. On Home, tap <b>Choose accounts</b> to pick which accounts count.']
     ]],
     ['Your data', [
       ['Is my data saved?', 'Yes. Everything saves on your phone as soon as you tap Save, and backs up to your Google Sheet when Data Sync is set up.'],
       ['How do I update the app?', 'Upload the new files to your GitHub repo, then fully close and reopen the app.'],
-      ['What does Close Month do?', 'It reviews the month (card payments, balances) and locks it so older months do not change by accident. Each card shows its <b>Net balance</b>: carryover from last month + charges (including ones still scheduled this month) − payments made so far. A scheduled payment counts once its date arrives. After the month ends, the net balance becomes next month\'s carryover.']
+      ['What does Close Month do?', 'It reviews the month and locks it so older months do not change by accident. <b>1 · Check with your bank</b>: type each account\'s balance from your bank. Matching accounts get a ✓; one that doesn\'t shows how far off it is, what usually causes it, <b>See entries</b> and <b>Add a correction</b>. <b>2 · Cards &amp; loans</b>: each card shows its <b>Net balance</b>: carryover from last month + charges (including ones still scheduled this month) − payments made so far. A scheduled payment counts once its date arrives. After the month ends, the net balance becomes next month\'s carryover.']
     ]]
   ];
   function renderHelp(scr) {
@@ -917,6 +923,7 @@
         <div class="hscroll" role="group" aria-label="When">${[['default', 'Default'], ['recurring', 'Recurring']].map(([k, l]) => `<button class="chip ${f.mode === k ? 'on' : ''}" data-act="mode" data-v="${k}">${l}</button>`).join('')}</div>
         ${recFields}
         ${isT ? acctRow('wallet', 'From') + acctRow('toWallet', 'To') : acctRow('wallet', '')}
+        ${f.type === 'expense' ? budgetLine(f) : ''}
         <label class="field"><span class="sr">Title</span><input placeholder="Title" value="${esc(f.title)}" data-bind="title"></label>
         <label class="field" style="align-items:flex-start"><span class="sr">Notes</span><textarea rows="3" placeholder="Notes" data-bind="note">${esc(f.note)}</textarea></label>
         <label class="field"><span class="sr">Tags</span>${svg('tag', 18, 'var(--muted)')}<input placeholder="Tags, e.g. travel, date night" value="${esc(f.tags || '')}" data-bind="tags" autocomplete="off"></label>
@@ -927,7 +934,18 @@
     </div>`;
   }
 
-  async function saveForm() {
+  // "Budget: $X remaining" above Title: the subcategory's budget if it has one, else the category's; none = no line
+  function budgetLine(f) {
+    if (!f.catId) return '';
+    const mk = E.monthKeyFor(S.schedule, f.date || TODAY, hs());
+    const id = f.subId && catBudget(f.subId, mk) > 0 ? f.subId : catBudget(f.catId, mk) > 0 ? f.catId : null;
+    if (!id) return '';
+    const bm = E.budgetMonth(S.schedule, mk, hs());
+    const spent = E.transactionsInRange(S, bm.start, bm.end).filter((t) => t.type === 'expense' && E.countsNow(t, TODAY) && t.id !== f.editId && (() => { const c = cat(t.category); return t.category === id || t.sub === id || (c && c.parent === id); })()).reduce((x, t) => x + Number(t.amount), 0);
+    const left = r2(catBudget(id, mk) - spent);
+    return `<p class="budgetline">Budget: ${left < -0.004 ? `<b class="red">${money(-left)} over</b>` : `<b class="green">${money(left)} remaining</b>`}</p>`;
+  }
+  async function saveForm(force) {
     const f = ui.form;
     const amount = Math.round(parseFloat(String(f.amount).replace(/[$,\s]/g, '')) * 100) / 100;
     const warn = (m) => { const el = document.getElementById('formwarn'); if (el) el.textContent = m; };
@@ -936,6 +954,14 @@
     if (f.type === 'transfer' && f.wallet === f.toWallet) return warn('Pick two different accounts.');
     if (f.mode !== 'recurring' && isLocked(f.date)) return warn(lockMsg(f.date));
     if (f.editId) { const o = S.transactions.find((x) => x.id === f.editId); if (o && isLocked(o.date)) return warn(lockMsg(o.date)); }
+    // an entry dated before an account's starting balance doesn't change that account's balance: say so first
+    if (!force && f.mode !== 'recurring') {
+      const early = [f.wallet, f.type === 'transfer' ? f.toWallet : null].map((n) => S.wallets.find((w) => w.name === n)).filter((w) => w && w.openingDate && f.date < w.openingDate);
+      if (early.length) {
+        const names = early.map((w) => `${shortName(w.name)}'s`).join(' and ');
+        return ask(`This is before ${names} starting balance (${E.fmtShort(early[0].openingDate)}), so it won't change the balance.`, 'Save anyway', () => saveForm(true), { noLabel: 'Change date', plain: true });
+      }
+    }
     const tmpl = { type: f.type, category: f.type === 'transfer' ? null : f.catId, sub: f.type === 'transfer' ? null : (f.subId || null), title: f.title.trim(), note: f.note.trim(), tags: parseTags(f.tags), amount, wallet: f.wallet, toWallet: f.type === 'transfer' ? f.toWallet : null };
     const now = new Date().toISOString();
     if (f.mode === 'recurring') {
@@ -1507,6 +1533,27 @@
     while (closedKeys().includes(k) && k < cur) k = E.shiftKey(k, 1);
     return k;
   }
+  // Close Month bank check: the bank balance you type for each account, kept per month on the screen
+  const reconVal = (scr, mk, w) => { const v = ((scr.bank || {})[mk + '|' + w.id]); if (v == null || String(v).trim() === '') return null; const n = parseFloat(String(v).replace(/[$,\s]/g, '')); return isNaN(n) ? null : r2(n); };
+  const reconDiff = (scr, mk, w, endBal) => { const v = reconVal(scr, mk, w); if (v == null) return null; const d = r2(v - (endBal[w.name] || 0)); return Math.abs(d) < 0.005 ? 0 : d; };
+  function reconStat(scr, mk, w, endBal) {
+    const d = reconDiff(scr, mk, w, endBal), owed = w.type === 'credit' || w.type === 'loan';
+    if (d == null) return { text: '', cls: '', hint: '' };
+    if (d === 0) return { text: '✓ Matches', cls: 'green', hint: '' };
+    const hint = owed ? (d < 0 ? "The app thinks you owe more. Look for a payment that's missing, dated later, or has From and To swapped." : 'Your bank says you owe more. Look for a purchase that is missing from the app.')
+      : (d > 0 ? 'Your bank has more than the app. Look for missing income or an expense entered twice.' : 'The app has more than your bank. Look for a purchase or transfer that is missing from the app.');
+    return { text: `Off by ${money(Math.abs(d))}`, cls: 'red', hint };
+  }
+  function reconRow(scr, mk, w, endBal, asOf, closed) {
+    const st = reconStat(scr, mk, w, endBal), owed = w.type === 'credit' || w.type === 'loan', v = (scr.bank || {})[mk + '|' + w.id] || '';
+    return `<div style="display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--line)">
+      <div class="between"><b>${esc(w.name)}</b><span class="small ${st.cls}" style="font-weight:800" data-rstat="${w.id}">${st.text}</span></div>
+      <div class="row" style="gap:10px"><span class="muted small grow">App ${money(endBal[w.name] || 0)}${owed ? ' owed' : ''}</span>
+        <label class="field grow" style="background:var(--card2);min-height:44px;padding:0 12px"><span class="muted small">Bank</span><input inputmode="decimal" placeholder="—" value="${esc(v)}" data-rbind="${mk}|${w.id}" data-rerender="1" aria-label="${esc(w.name)} balance at your bank" style="text-align:right"></label></div>
+      ${st.hint ? `<p class="muted small" style="margin:0">${st.hint}</p>
+      <div class="row" style="gap:8px"><button class="btn outline grow" style="min-height:44px" data-act="reconSee" data-v="${esc(w.name)}">See entries</button>${closed ? '' : `<button class="btn grow" style="min-height:44px" data-act="correctOpen" data-id="${w.id}" data-v="${asOf}">Add a correction</button>`}</div>` : ''}
+    </div>`;
+  }
   function renderClose(scr) {
     scr.month = scr.month || firstOpenMonth();
     const H = hs(), mk = scr.month, bm = E.budgetMonth(S.schedule, mk, H);
@@ -1542,10 +1589,11 @@
     return `<section class="screen sub">${header('Close Month')}
       ${monthChips(mk, 'closeMonth')}
       <p class="muted" style="margin:0;font-size:13px">${E.fmtShort(bm.start)} – ${E.fmtShort(bm.end)} · ${closed ? '<b class="green">Closed</b>' : ended ? 'Ready to close' : `Ends ${E.fmtDay(bm.end)}`}</p>
-      <section class="card" style="gap:8px">
-        <h2 class="ctitle">1 · Investment balances</h2>
-        <p class="muted small" style="margin:0">Type each account's real balance on ${E.fmtShort(asOf)}. The difference is saved as a balance correction, which never counts as income or spend.</p>
-        ${inv.map((w) => `<div class="between" style="min-height:48px"><span style="display:flex;flex-direction:column"><b>${esc(w.name)}</b><span class="muted small">${money(endBal[w.name] || 0)}</span></span>${closed ? '' : `<button class="chip" style="height:40px" data-act="correctOpen" data-id="${w.id}" data-v="${asOf}">Correct</button>`}</div>`).join('') || '<p class="muted small" style="margin:0">No savings accounts.</p>'}
+      <section class="card" style="gap:10px">
+        ${(() => { const all = S.wallets.filter((w) => ['bank', 'savings', 'credit', 'loan'].includes(w.type)); const typed = all.filter((w) => reconVal(scr, mk, w) != null); const ok = typed.filter((w) => reconDiff(scr, mk, w, endBal) === 0);
+          return `<div class="between" style="align-items:baseline"><h2 class="ctitle">1 · Check with your bank</h2>${typed.length ? `<span class="small ${ok.length === typed.length ? 'green' : 'red'}" style="font-weight:800">${ok.length} of ${typed.length} match</span>` : ''}</div>
+        <p class="muted small" style="margin:0">Type each balance from your bank on ${E.fmtShort(asOf)}${all.some((w) => w.type === 'credit' || w.type === 'loan') ? ' (for cards and loans, what you owe)' : ''}.</p>
+        ${all.map((w) => reconRow(scr, mk, w, endBal, asOf, closed)).join('')}`; })()}
       </section>
       <section class="card" style="gap:10px">
         <h2 class="ctitle">2 · Cards &amp; loans</h2>
@@ -1855,7 +1903,7 @@
         <div class="between"><h3>Pay ${esc(shortName(w.name))}</h3><button class="iconbtn" style="background:transparent" data-act="closeSheet" aria-label="Close">${svg('close')}</button></div>
         <p class="muted small" style="margin:0">Owing ${money(owe)}. This saves a transfer from the account below to ${esc(shortName(w.name))}. Paying for purchases you've entered doesn't count as spend again; paying a balance from before you started the app does.</p>
         <label class="field" style="background:var(--card2)"><span class="lbl">Amount</span><span class="muted">$</span><input id="payamt" inputmode="decimal" value="${owe ? owe.toFixed(2) : ''}" autocomplete="off"></label>
-        <div class="field" style="background:var(--card2)"><label for="payfrom">From</label><select id="payfrom">${from.map((x) => `<option value="${esc(x.name)}" ${x.type === 'bank' ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+        <div class="field" style="background:var(--card2)"><label for="payfrom">From</label><select id="payfrom">${from.map((x) => `<option value="${esc(x.name)}" ${x === from.find((y) => y.type === 'bank') ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
         <label class="field" style="background:var(--card2)"><span class="lbl">Date</span><input id="paydate" type="date" value="${w.openingDate && TODAY < w.openingDate ? w.openingDate : TODAY}" ${w.openingDate ? `min="${w.openingDate}"` : ''}></label>
         ${w.openingDate && TODAY < w.openingDate ? `<p class="muted small" style="margin:-4px 0 0">This card's balance starts ${E.fmtShort(w.openingDate)}, so payments need to be on or after that date.</p>` : ''}
         <p class="warn" id="paywarn" style="margin:0"></p>
@@ -1920,7 +1968,7 @@
     },
     confirm: (sh) => `<div class="scrim" data-act="closeSheet"><div class="sheet" role="alertdialog" aria-label="Confirm" data-stop="1">
         <h3>${esc(sh.message)}</h3>
-        <div class="row"><button class="btn grow" data-act="closeSheet">No</button><button class="btn danger grow" data-act="confirmYes">${esc(sh.yesLabel)}</button></div>
+        <div class="row"><button class="btn grow" data-act="closeSheet">${esc(sh.noLabel || 'No')}</button><button class="btn ${sh.plain ? '' : 'danger '}grow" data-act="confirmYes">${esc(sh.yesLabel)}</button></div>
       </div></div>`,
     txFilter: () => {
       const tf = ui.txFilter || {}, fc = tf.cats || [], fa = tf.accts || [];
@@ -2082,6 +2130,7 @@
     if (el.dataset.cbind && top) top.cat[el.dataset.cbind] = el.value;
     if (el.dataset.ybind && top) top[el.dataset.ybind] = el.value;
     if (el.dataset.xbind && top) top[el.dataset.xbind] = el.value;
+    if (el.dataset.rbind && top) { top.bank = top.bank || {}; top.bank[el.dataset.rbind] = el.value; const [mk, wid] = el.dataset.rbind.split('|'), w = S.wallets.find((x) => x.id === wid), out = document.querySelector(`[data-rstat="${wid}"]`); if (w && out) { const asOf = (() => { const bm = E.budgetMonth(S.schedule, mk, hs()); return bm.end < TODAY ? bm.end : TODAY; })(); const st = reconStat(top, mk, w, E.balances(S, asOf)); out.textContent = st.text; out.className = 'small ' + st.cls; } }
     if (el.dataset.qbind && top) { top.q = el.value; const pos = el.selectionStart; render(); const b = document.getElementById('searchbox'); if (b) { b.focus(); try { b.setSelectionRange(pos, pos); } catch (e) { /* type=search */ } } }
     if (el.dataset.bv && top && top.d) { top.d.vals[el.dataset.bv] = el.value; top.d.dirty = true; budgetRefresh(top); }
     if (el.dataset.gdate && top && top.d && /^\d{4}-\d{2}-\d{2}$/.test(el.value)) { top.d.gdate = top.d.gdate || {}; top.d.gdate[el.dataset.gdate] = el.value; top.d.dirty = true; }
@@ -2151,6 +2200,7 @@
         S.transactions.push({ id: DB.uid(), date, type: 'adjustment', category: null, sub: null, title: 'Balance correction', note: `${money(cur)} → ${money(real)}`, amount: delta, wallet: w.name, toWallet: null, ruleId: null, counts: 'entry', createdAt: now, updatedAt: now });
         await save('transactions'); toast('Balance corrected'); render(); break;
       }
+      case 'reconSee': ui.txFilter = { cats: [], accts: [v] }; ui.month = (ui.stack[ui.stack.length - 1] || {}).month || ui.month; ui.stack = []; ui.tab = 'transactions'; render(); break;
       case 'payOpen': ui.sheet = { name: 'pay', id }; render(); break;
       case 'paySave': {
         const w = S.wallets.find((x) => x.id === id);
