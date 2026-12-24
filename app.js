@@ -326,7 +326,7 @@
       const cls = E.classify(S, t);
       if (cls.savings > 0) { amt = '−' + money(a); color = 'var(--pink)'; category = 'Savings transfer'; }
       else if (cls.savings < 0) { amt = '+' + money(a); color = 'var(--green)'; category = 'Savings withdrawal'; }
-      else if (cls.debt) { const base = (wallet(t.toWallet) || {}).type === 'loan' ? 'Loan payment' : 'Card payment'; amt = '−' + money(a); color = 'var(--red)'; category = cls.debt < a - 0.004 ? `${base} · ${money(cls.debt)} old balance` : base; }
+      else if (cls.debt) { const base = (wallet(t.toWallet) || {}).type === 'loan' ? 'Loan payment' : 'Card payment'; amt = '−' + money(a); color = 'var(--red)'; category = cls.debt < a - 0.004 ? `${base} · ${money(cls.debt)} carried over` : base; }
       else { amt = money(a); color = 'var(--muted)'; const tt = (wallet(t.toWallet) || {}).type; category = tt === 'credit' ? 'Card payment' : tt === 'loan' ? 'Loan payment' : 'Transfer'; }
       name = t.title || (cls.savings < 0 ? 'From ' + (t.wallet || '').replace(/^\[.*?\]\s*/, '')   : (cls.savings || cls.debt) ? 'To ' + (t.toWallet || '').replace(/^\[.*?\]\s*/, '') : 'Transfer');
     }
@@ -348,15 +348,28 @@
         <span class="row" style="flex-wrap:wrap;gap:6px;row-gap:6px">${walletTags}<span class="ctag" style="background:${catBg}B3">${t.type === 'income' || t.type === 'expense' ? svg(icon, 14, '#fff') : ''}${esc(category)}</span>${tagChips}</span>
       </span></button></div>`;
   }
+  // net effect of a set of entries on money left: income +, spending −, savings and carryover paid −
+  const netOf = (rows) => rows.reduce((s, t) => s + (t.skipped ? 0 : t.type === 'income' ? +t.amount : t.type === 'expense' ? -t.amount : t.type === 'transfer' ? (() => { const k = E.classify(S, t); return -k.savings - k.debt; })() : 0), 0);
+  // Upcoming: one row with the count and total; tap to see each one (soonest first) as a short line
+  function upcomingBlock(future) {
+    const n = future.filter((t) => !t.skipped).length, net = netOf(future), open = !!ui.upListOpen;
+    const line = (t) => { const c = cat(t.category), sub = cat(t.sub), a = Number(t.amount) || 0;
+      const name = t.title || (sub && sub.name) || (c && c.name) || (t.type === 'transfer' ? 'To ' + shortName(t.toWallet) : 'Transfer');
+      const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '−' : (() => { const k = E.classify(S, t); return k.savings < 0 ? '+' : k.savings > 0 || k.debt ? '−' : ''; })();
+      const col = t.skipped ? 'var(--muted)' : sign === '+' ? 'var(--green)' : sign === '−' ? 'var(--red)' : 'var(--muted)';
+      return `<button class="upline${t.skipped ? ' skip' : ''}" data-act="${t.skipped ? 'unskipAsk' : t.projected ? 'occ' : 'edit'}" data-id="${esc(t.id)}"><span class="muted">${E.fmtDay(t.date)}</span><span class="grow">${esc(name)}${t.skipped ? ' · skipped' : ''}</span><span style="color:${col}">${sign}${money(a)}</span></button>`; };
+    return `<div class="upblock${open ? ' open' : ''}"><button class="collapse" data-act="toggleUpList" aria-expanded="${open}"><span>Upcoming · ${n}</span><span class="row" style="gap:10px">${net ? `<span class="${net < 0 ? 'red' : 'green'}">${net < 0 ? '−' : '+'}${money(net)}</span>` : ''}${svg(open ? 'chevUp' : 'chevDown', 18, 'currentColor', 2.5)}</span></button>
+      ${open ? `<div class="uplist">${future.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).map(line).join('')}</div>` : ''}</div>`;
+  }
   function dayGroups(list, pays) {
     const byDay = {};
     list.forEach((t) => { (byDay[t.date] = byDay[t.date] || []).push(t); });
     return Object.keys(byDay).sort().reverse().map((d) => {
       const rows = byDay[d];
-      const net = rows.reduce((s, t) => s + (t.skipped ? 0 : t.type === 'income' ? +t.amount : t.type === 'expense' ? -t.amount : t.type === 'transfer' ? (() => { const k = E.classify(S, t); return -k.savings - k.debt; })() : 0), 0);
+      const net = netOf(rows);
       const pay = pays.find((p) => d >= p.start && d <= p.end);
       const label = (d === TODAY ? 'Today, ' : '') + E.fmtDay(d) + (d > TODAY && pay ? ` · ${pay.label}` : '');
-      return `<div style="display:flex;flex-direction:column;gap:6px"><div class="dayhead"><span>${label}</span><span>${net ? (net < 0 ? '−' : '+') + money(net) : ''}</span></div>${rows.map(txView).join('')}</div>`;
+      return `<div style="display:flex;flex-direction:column;gap:6px"><div class="dayhead${d === TODAY ? ' today' : ''}"><span>${label}</span>${d === TODAY ? '<span class="tline"></span>' : ''}<span>${net ? (net < 0 ? '−' : '+') + money(net) : ''}</span></div>${rows.map(txView).join('')}</div>`;
     }).join('');
   }
 
@@ -390,9 +403,9 @@
             <div class="bar3" style="font-size:16px"><span class="green">▴ ${money(p.t.income)}</span><span class="red">▾ ${money(p.t.out)}</span><span>= ${p.t.remaining < 0 ? '−' : ''}${money(p.t.remaining)}</span></div>
           </div>`).join('')}</div>` : ''}
       </section>
-      ${future.length ? `<button class="collapse" data-act="toggleFuture" aria-expanded="${ui.futureOpen}">Future Transactions${svg(ui.futureOpen ? 'chevUp' : 'chevDown', 18, 'currentColor', 2.5)}</button>${ui.futureOpen ? dayGroups(future, pays) : ''}` : ''}
-      ${todayTx.length ? dayGroups(todayTx, pays) : ''}
-      ${past.length ? `<button class="collapse" data-act="togglePast" aria-expanded="${ui.pastOpen}">Past Transactions${svg(ui.pastOpen ? 'chevUp' : 'chevDown', 18, 'currentColor', 2.5)}</button>${ui.pastOpen ? dayGroups(past, pays) : ''}` : (!future.length && !todayTx.length ? `<div class="empty">${filtering ? `No matching transactions in ${monthLabel(ui.month)}.` : `No transactions in ${monthLabel(ui.month)} yet.<br>Tap + to add one.`}</div>` : '')}
+      ${future.length ? upcomingBlock(future) : ''}
+      ${todayTx.length ? dayGroups(todayTx, pays) : TODAY >= bm.start && TODAY <= bm.end && past.length ? `<div class="dayhead today"><span>Today, ${E.fmtDay(TODAY)}</span><span class="tline"></span><span></span></div>` : ''}
+      ${past.length ? dayGroups(past, pays) : (!future.length && !todayTx.length ? `<div class="empty">${filtering ? `No matching transactions in ${monthLabel(ui.month)}.` : `No transactions in ${monthLabel(ui.month)} yet.<br>Tap + to add one.`}</div>` : '')}
     </section>`;
   }
 
@@ -762,10 +775,6 @@
     const spendView = () => `      <section class="card tile2" aria-label="Total spend">
         <span class="ml2">Total Spend</span><b class="red big">▾ ${money(mt.spend)}</b>
         <div class="lines">${line('Category spend', money(r2(mt.recurring + mt.discretionary)))}${mt.debt ? line('Card &amp; loan balances', money(mt.debt)) : ''}</div>
-        ${!rx && TODAY >= rg.start && TODAY <= rg.end && mt.income > 0 ? (() => { const gone = Math.round((E.diffDays(rg.start, TODAY) + 1) / (E.diffDays(rg.start, rg.end) + 1) * 100); const used = Math.round(mt.out / mt.income * 100); const ahead = used > gone + 5;
-          return `<div class="pace" aria-label="Spending pace"><div class="between" style="font-size:12px"><span class="muted">Spending pace</span><b class="${ahead ? 'red' : 'green'}">${ahead ? 'Ahead of pace' : 'On track'}</b></div>
-            <div class="pacerow"><span>${per === 'all' ? 'Month' : 'Pay'} gone</span>${bar(gone, 'var(--muted)', 6)}<span>${gone}%</span></div>
-            <div class="pacerow"><span>Income used</span>${bar(used, ahead ? 'var(--red)' : 'var(--pink)', 6)}<span>${used}%</span></div></div>`; })() : ''}
         ${overall ? `<div style="display:flex;flex-direction:column;gap:4px;margin-top:4px">${bar(pctOf(catSp, overall), catSp > overall ? 'var(--red)' : 'var(--pink)')}<span class="muted" style="font-size:12px">${pctOf(catSp, overall)}% of ${money(overall)} budget${rx ? ` (${rb.n} month${rb.n === 1 ? '' : 's'})` : ''} · ${catSp > overall ? `<span class="red">${money(catSp - overall)} over</span>` : `${money(overall - catSp)} left`}</span></div>` : ''}
         ${upcoming.length ? `<button class="collapse upbtn" data-act="toggleUp" aria-expanded="${!!ui.upOpen}"><span>Upcoming Transactions · <span class="red">${money(upTot)}</span></span>${svg(ui.upOpen ? 'chevUp' : 'chevDown', 18, 'currentColor', 2.5)}</button>
         ${ui.upOpen ? `<div style="display:flex;flex-direction:column;gap:4px;padding:4px 4px 0">${upcoming.map((t) => { const c = cat(t.category) || {}; const pc = c.parent ? cat(c.parent) : c; const d = E.diffDays(TODAY, t.date); return `<div class="row" style="gap:10px;min-height:44px"><span style="width:32px;height:32px;border-radius:16px;background:${(pc || {}).color || '#5E5A62'};display:flex;align-items:center;justify-content:center;flex:none">${svg((pc || {}).icon || 'repeat', 16, '#fff')}</span><span class="grow" style="display:flex;flex-direction:column"><b style="font-size:14px">${esc(t.title || c.name || 'Expense')}</b><span class="muted" style="font-size:12px">${E.fmtDay(t.date)} · in ${d} day${d === 1 ? '' : 's'} · ${esc(t.wallet)}</span></span><b class="red" style="font-size:14px">${money(t.amount)}</b></div>`; }).join('')}</div>` : ''}` : ''}
@@ -808,8 +817,8 @@
     ]],
     ['Adding and editing', [
       ['How do I add a transaction?', 'Tap <b>+</b>. Pick Expense, Income or Transfer, then the category, the subcategory (if it has any), the account, and the amount. Tap <b>Review Transaction</b>, check the details, and tap <b>Save</b>. The keypad can do maths, e.g. 45.5×2+1. For an expense, <b>Budget: $X remaining</b> above Title shows what\'s left this month in that subcategory (or its category if the subcategory has no budget).'],
-      ['How is the Transactions list organized?', 'Top to bottom: <b>Future Transactions</b> (dated after today), then <b>today\'s</b> transactions, which always stay showing, then <b>Past Transactions</b> (before today). Tap Future or Past to collapse it. Tomorrow, today\'s entries move into Past on their own.'],
-      ['How do I make something recurring?', 'On the review page, tap <b>Recurring</b> and choose how often. Recurring transactions show under Future Transactions and in More → Subscriptions.'],
+      ['How is the Transactions list organized?', 'One list, newest first. <b>Upcoming</b> at the top shows how many entries are still to come this month and their total; tap it to see each one, and tap one to open it. A pink <b>Today</b> line marks where today starts, and the days before it follow below.'],
+      ['How do I make something recurring?', 'On the review page, tap <b>Recurring</b> and choose how often. Recurring transactions show under Upcoming and in More → Subscriptions.'],
       ['How do I edit, skip or delete?', 'Tap a transaction to edit it. Swipe it to see ⋯ and the garbage can. For recurring ones: <b>Skip</b> skips one or more payments (undo by tapping a faded skipped payment), <b>Delete entry</b> removes just that one, <b>Delete all</b> removes it and every one after it.'],
       ['How do I filter transactions?', 'In Transactions, tap the funnel next to search. Pick any categories and accounts; tap a chip under the months to remove it.']
     ]],
@@ -2280,6 +2289,7 @@
       case 'togglePays': ui.paysOpen = !ui.paysOpen; render(); break;
       case 'toggleFuture': ui.futureOpen = !ui.futureOpen; render(); break;
       case 'togglePast': ui.pastOpen = !ui.pastOpen; render(); break;
+      case 'toggleUpList': ui.upListOpen = !ui.upListOpen; render(); break;
       case 'add': openForm({}); ui.form.catId = null; ui.form.subId = null; ui.sheet = { name: 'wiz', step: 'cat', hist: [] }; render(); break;
       case 'wizType': { f.type = v; f.catId = null; f.subId = null; if (v === 'transfer') { ui.sheet.hist = ['cat']; ui.sheet.step = 'acct'; } render(); break; }
       case 'wizCat': f.catId = v; f.subId = null; wizGo(S.categories.some((c) => c.parent === v) ? 'sub' : 'acct'); break;

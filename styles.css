@@ -285,3 +285,8 @@ input[placeholder="—"]:placeholder-shown{text-align:center}
 .faq p{margin:0 0 14px;color:var(--soft,var(--muted));line-height:1.5;font-size:14px}
 .acctsbtn{display:flex;align-items:center;gap:10px;width:100%;background:transparent;border:0;border-top:1px solid var(--line);margin-top:6px;padding:12px 0 2px;min-height:44px;color:var(--text);font:inherit}
 .budgetline{margin:0 4px -6px;font-size:14px;font-weight:700;color:var(--muted)}
+.dayhead.today{align-items:center}.dayhead.today span:first-child{color:var(--pink);font-weight:800}.dayhead.today .tline{flex:1;height:1px;background:var(--pink);opacity:.5;margin:0 8px}
+.upblock{display:flex;flex-direction:column;background:var(--card);border-radius:12px}.upblock.open .collapse{border-radius:12px 12px 0 0}
+.uplist{display:flex;flex-direction:column;padding:0 6px 8px}
+.upline{display:flex;gap:10px;align-items:center;min-height:44px;border:0;background:transparent;color:var(--text);font:inherit;font-size:14px;text-align:left;padding:0 8px;border-radius:10px}
+.upline>span:first-child{width:86px;flex:none;font-size:13px}.upline.skip{opacity:.55}.upline.skip .grow{text-decoration:line-through}
