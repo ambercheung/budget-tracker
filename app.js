@@ -818,7 +818,7 @@
     ['Adding and editing', [
       ['How do I add a transaction?', 'Tap <b>+</b>. Pick Expense, Income or Transfer, then the category, the subcategory (if it has any), the account, and the amount. Tap <b>Review Transaction</b>, check the details, and tap <b>Save</b>. The keypad can do maths, e.g. 45.5×2+1. For an expense, <b>Budget: $X remaining</b> above Title shows what\'s left this month in that subcategory (or its category if the subcategory has no budget).'],
       ['How is the Transactions list organized?', 'One list, newest first. <b>Upcoming</b> at the top shows how many entries are still to come this month and their total; tap it to see each one, and tap one to open it. A pink <b>Today</b> line marks where today starts, and the days before it follow below.'],
-      ['How do I make something recurring?', 'On the review page, tap <b>Recurring</b> and choose how often. Recurring transactions show under Upcoming and in More → Subscriptions.'],
+      ['How do I make something recurring?', 'On the review page, tap <b>Recurring</b> and choose how often. Recurring transactions show under Upcoming and in More → Subscriptions. To change one, tap it: <b>Edit this payment</b> changes only that date, and <b>Edit this and all future</b> changes it and every payment after it, leaving earlier ones as they were.'],
       ['How do I edit, skip or delete?', 'Tap a transaction to edit it. Swipe it to see ⋯ and the garbage can. For recurring ones: <b>Skip</b> skips one or more payments (undo by tapping a faded skipped payment), <b>Delete entry</b> removes just that one, <b>Delete all</b> removes it and every one after it.'],
       ['How do I filter transactions?', 'In Transactions, tap the funnel next to search. Pick any categories and accounts; tap a chip under the months to remove it.']
     ]],
@@ -911,7 +911,7 @@
         <p class="muted small" style="margin:0">${f.rec.unit === 'pay' ? 'Repeats on your paydays from the date above (weekends and holidays already handled).' : f.rec.unit === 'monthEnd' ? `Repeats on the last day of the month (28th–31st), starting ${firstOn('monthEnd')}.` : f.rec.unit === 'monthStart' ? `Repeats on the 1st of the month, starting ${firstOn('monthStart')}.` : `First one on ${E.fmtDay(f.date)}. Change the date above to move it.`}</p>
       </div>` : '';
     return `<div class="add">
-      <div class="top"><button class="iconbtn" style="background:transparent" data-act="back" aria-label="Back">${svg('back', 24)}</button><div class="between"><h1 style="font-size:32px">${f.editId ? 'Edit Transaction' : f.ruleId ? 'Edit Recurring' : 'Add Transaction'}</h1>${f.editId || f.ruleId ? `<span class="row" style="gap:8px">${f.editId ? `<button class="iconbtn" data-act="duplicate" data-id="${f.editId}" aria-label="Duplicate">${svg('copy', 22)}</button>` : ''}<button class="iconbtn" data-act="delete" aria-label="Delete">${svg('trash', 22, 'var(--red)')}</button></span>` : ''}</div></div>
+      <div class="top"><button class="iconbtn" style="background:transparent" data-act="back" aria-label="Back">${svg('back', 24)}</button><div class="between"><h1 style="font-size:32px">${f.editId ? 'Edit Transaction' : f.occ ? 'Edit Payment' : f.split ? 'Edit From Here' : f.ruleId ? 'Edit Recurring' : 'Add Transaction'}</h1>${f.editId || f.ruleId ? `<span class="row" style="gap:8px">${f.editId ? `<button class="iconbtn" data-act="duplicate" data-id="${f.editId}" aria-label="Duplicate">${svg('copy', 22)}</button>` : ''}<button class="iconbtn" data-act="delete" aria-label="Delete">${svg('trash', 22, 'var(--red)')}</button></span>` : ''}</div></div>
       ${!f.editId && !f.ruleId && (S.settings.presets || []).length ? `<div class="hscroll presets" role="group" aria-label="Presets">${S.settings.presets.map((pr) => { const pc = cat(pr.tmpl.category); return `<button class="chip" data-act="presetUse" data-id="${pr.id}"><span class="dot" style="width:10px;height:10px;background:${pc ? pc.color : 'var(--muted)'}"></span>${esc(pr.name)} · ${money(pr.tmpl.amount)}</button>`; }).join('')}<button class="chip" data-act="presetManage" aria-label="Edit presets">${svg('pencil', 16)}</button></div>` : ''}
       <section class="hero" style="background:${heroBg}">
         <div class="typebar" role="tablist" aria-label="Transaction type">${['expense', 'income', 'transfer'].map((k) => `<button role="tab" aria-selected="${f.type === k}" class="${f.type === k ? 'on' : ''}" data-act="type" data-v="${k}">${svg(TI[k][1], 16, TI[k][2], 2.6)}${TI[k][0]}</button>`).join('')}</div>
@@ -929,7 +929,8 @@
           <label class="datebtn" aria-label="Pick date">${svg('cal', 24)}<input type="date" value="${f.date}" data-bind="date" data-rerender="1"></label>
           <span style="font-size:28px;font-weight:800" class="grow">${f.date === TODAY ? 'Today' : E.fmtDay(f.date)}</span>
         </div>
-        <div class="hscroll" role="group" aria-label="When">${[['default', 'Default'], ['recurring', 'Recurring']].map(([k, l]) => `<button class="chip ${f.mode === k ? 'on' : ''}" data-act="mode" data-v="${k}">${l}</button>`).join('')}</div>
+        ${f.occ ? `<p class="muted small" style="margin:0 4px">Changes only this payment. The rest of the schedule stays the same.</p>` : f.split ? `<p class="muted small" style="margin:0 4px">Changes this payment and every one after it. Earlier payments stay as they were.</p>` : ''}
+        <div class="hscroll" role="group" aria-label="When" ${f.occ || f.split ? 'hidden' : ''}>${[['default', 'Default'], ['recurring', 'Recurring']].map(([k, l]) => `<button class="chip ${f.mode === k ? 'on' : ''}" data-act="mode" data-v="${k}">${l}</button>`).join('')}</div>
         ${recFields}
         ${isT ? acctRow('wallet', 'From') + acctRow('toWallet', 'To') : acctRow('wallet', '')}
         ${f.type === 'expense' ? budgetLine(f) : ''}
@@ -974,9 +975,18 @@
     const tmpl = { type: f.type, category: f.type === 'transfer' ? null : f.catId, sub: f.type === 'transfer' ? null : (f.subId || null), title: f.title.trim(), note: f.note.trim(), tags: parseTags(f.tags), amount, wallet: f.wallet, toWallet: f.type === 'transfer' ? f.toWallet : null };
     const now = new Date().toISOString();
     if (f.mode === 'recurring') {
-      const rule = { id: f.ruleId || DB.uid(), pattern: f.rec.unit === 'pay' ? 'payday' : 'interval', every: Math.max(1, Number(f.rec.every) || 1), unit: f.rec.unit === 'pay' ? null : f.rec.unit, start: f.date, end: f.rec.end || null, active: true, counts: 'entry', template: tmpl, updatedAt: now };
+      const split = f.split && S.rules.find((r) => r.id === f.split.ruleId);
+      const rule = { id: split && f.split.from > split.start ? DB.uid() : (f.ruleId || DB.uid()), pattern: f.rec.unit === 'pay' ? 'payday' : 'interval', every: Math.max(1, Number(f.rec.every) || 1), unit: f.rec.unit === 'pay' ? null : f.rec.unit, start: f.date, end: f.rec.end || null, active: true, counts: 'entry', template: tmpl, updatedAt: now };
       const i = S.rules.findIndex((r) => r.id === rule.id);
-      if (i >= 0) { rule.active = S.rules[i].active; S.rules[i] = rule; } else S.rules.push(rule);
+      if (split && rule.id !== split.id) {
+        // this and all future: the old schedule ends the day before; the new one takes over from here
+        const from = f.split.from;
+        split.end = E.addDays(from, -1); split.updatedAt = now; rule.active = split.active;
+        S.rules.push(rule);
+        S.skips.forEach((k) => { if (k.ruleId === split.id && k.date >= from) k.ruleId = rule.id; });
+        S.transactions.forEach((t) => { if (t.ruleId === split.id && !t.deleted && (t.occDate || t.date) >= from) { t.deleted = true; t.updatedAt = now; } });
+        await save('skips');
+      } else if (i >= 0) { rule.active = S.rules[i].active; S.rules[i] = rule; } else S.rules.push(rule);
       if (f.editId) { const t = S.transactions.find((x) => x.id === f.editId); if (t && !t.ruleId) { t.deleted = true; t.updatedAt = now; } }
       await save('rules');
       await postDue();
@@ -986,7 +996,8 @@
         const t = S.transactions.find((x) => x.id === f.editId);
         Object.assign(t, tmpl, { date: f.date, counts: 'entry', updatedAt: now });
       } else {
-        S.transactions.push({ ...tmpl, id: DB.uid(), date: f.date, counts: 'entry', ruleId: null, createdAt: now, updatedAt: now });
+        // a single changed payment keeps its link to the schedule and replaces that scheduled date
+        S.transactions.push({ ...tmpl, id: DB.uid(), date: f.date, counts: 'entry', ruleId: f.occ ? f.occ.ruleId : null, ...(f.occ ? { occDate: f.occ.date } : {}), createdAt: now, updatedAt: now });
       }
       await save('transactions');
     }
@@ -1349,6 +1360,7 @@
     const bsec = (key, title, total, body) => { const open = !ui.bcol[key]; return `<button class="bsechead" data-act="bsecToggle" data-v="${key}" aria-expanded="${open}"><h2>${title}</h2><span class="muted" id="bst-${key}">${money(total)}</span>${svg(open ? 'chevUp' : 'chevDown', 18, 'var(--muted)', 2.5)}</button>${open ? body : ''}`; };
     return `<section class="screen sub">${header('Budgets')}
       <div class="tabs hscroll monthscroll" role="tablist" aria-label="Budget month" style="margin:0 -16px;padding:0 16px">${keys.map((k) => (k.endsWith('-01') && k !== keys[0] ? `<span class="yearmark" aria-hidden="true">${k.slice(0, 4)}</span>` : '') + `<button role="tab" aria-selected="${k === mk}" aria-label="${mname(k)} ${k.slice(0, 4)}" class="${k === mk ? 'on' : ''}" data-act="budgetMonth" data-v="${k}" style="flex:none;padding:0 18px">${mname(k)}</button>`).join('')}</div>
+      ${(() => { const bm = E.budgetMonth(S.schedule, mk, hs()); return `<p class="muted" style="margin:0;font-size:13px">${E.fmtShort(bm.start)} – ${E.fmtShort(bm.end)}</p>`; })()}
       <div class="between"><span class="muted small" style="display:flex;align-items:center;gap:6px">${svg('repeat', 16, 'var(--pink)')} = same every month until you change it</span>${mk > first ? `<button class="chip" style="height:36px" data-act="budgetCopy">Copy ${mname(prevK)}</button>` : ''}</div>
       <div class="card" style="gap:6px" id="bsum">${budgetSumHtml(k)}</div>
       ${bsec('inc', 'Income', k.inc, `<div class="card" style="gap:4px">${incCatsTop().map(incRow).join('')}</div>`)}
@@ -1498,8 +1510,10 @@
 
   // ---------- closed months ----------
   const closedKeys = () => S.settings.closed || [];
-  const isLocked = (date) => !!date && closedKeys().includes(goalKey(date));
-  const lockMsg = (date) => `${monthLabel(goalKey(date))} is closed. Reopen it in More → Close Month to change it.`;
+  // a date belongs to the budget month it falls in (Dec 31 is January's when January's pay lands that day)
+  const lockKey = (date) => E.monthKeyFor(S.schedule, date, hs());
+  const isLocked = (date) => !!date && closedKeys().includes(lockKey(date));
+  const lockMsg = (date) => `${monthLabel(lockKey(date))} is closed. Reopen it in More → Close Month to change it.`;
   const shortName = (n) => (n || '').replace(/^\[[^\]]+\]\s*/, '');
 
   // ---------- account detail ----------
@@ -2105,11 +2119,12 @@
       }
       return `<div class="scrim" data-act="closeSheet"><div class="sheet" role="dialog" aria-label="Upcoming payment" data-stop="1">
         <div class="row" style="gap:10px;align-items:center">
-          <button class="iconbtn" data-act="editRule" data-id="${r.id}" aria-label="Edit recurring">${svg('pencil', 20)}</button>
           <div class="grow" style="display:flex;flex-direction:column;gap:2px;min-width:0"><h3 style="margin:0">${esc(name)}</h3><span class="muted small">${E.fmtDay(sh.date)}, ${sh.date.slice(0, 4)}</span></div>
           <button class="iconbtn" style="background:transparent" data-act="closeSheet" aria-label="Close">${svg('close')}</button>
         </div>
-        ${sh.txId ? `<button class="btn" data-act="editTx" data-id="${sh.txId}">Edit this payment</button><button class="btn" data-act="duplicate" data-id="${sh.txId}">Duplicate</button>` : ''}
+        ${sh.txId ? `<button class="btn" data-act="editTx" data-id="${sh.txId}">Edit this payment</button>` : `<button class="btn" data-act="occEditOne" data-id="${r.id}" data-v="${sh.date}">Edit this payment</button>`}
+        <button class="btn" data-act="occEditFuture" data-id="${r.id}" data-v="${sh.date}">Edit this and all future</button>
+        ${sh.txId ? `<button class="btn" data-act="duplicate" data-id="${sh.txId}">Duplicate</button>` : ''}
         ${skipStart ? `<button class="btn" data-act="occSkip">Skip recurring payment</button>` : ''}
         <button class="btn danger" data-act="occDeleteAll" data-id="${r.id}" data-v="${sh.date}">Delete all</button>
       </div></div>`;
@@ -2307,7 +2322,7 @@
       case 'wizDone': { const val = calcExpr(ui.sheet.expr); if (!(val > 0)) break; f.amount = String(val); ui.sheet = null; render(); break; }
       case 'back': goBack(); break;
       case 'edit': { const adj = S.transactions.find((x) => x.id === id); if (adj && adj.type === 'adjustment') { if (isLocked(adj.date)) { toast(lockMsg(adj.date)); break; } ask(`Delete this balance correction (${adj.note || money(adj.amount)})?`, 'Delete', async () => { adj.deleted = true; adj.updatedAt = new Date().toISOString(); await save('transactions'); toast('Deleted', async () => { adj.deleted = false; await save('transactions'); toast('Restored'); }); }); break; } }
-      case 'editX': { const t = S.transactions.find((x) => x.id === id); if (t && t.ruleId) { const r = S.rules.find((x) => x.id === t.ruleId); if (r) { openForm({ edit: t }); break; } } if (t) openForm({ edit: t }); break; }
+      case 'editX': { const t = S.transactions.find((x) => x.id === id); if (t && t.ruleId && S.rules.some((r) => r.id === t.ruleId)) { ui.sheet = { name: 'occ', ruleId: t.ruleId, date: t.date, txId: t.id }; render(); break; } if (t) openForm({ edit: t }); break; }
       case 'occ': { const [rid, date] = id.slice(5).split('|'); ui.sheet = { name: 'occ', ruleId: rid, date }; render(); break; }
       case 'type': { f.type = v; if (v !== 'transfer') { const c = cat(f.catId); if (!c || c.type !== v) { const first = S.categories.find((x) => x.type === v && !x.parent); f.catId = first && first.id; f.subId = null; } } render(); break; }
       case 'pickcat': ui.sheet = { name: 'cats' }; render(); break;
@@ -2364,6 +2379,14 @@
         await save('skips'); ui.sheet = null; toast(`Skipped ${n}`); break;
       }
       case 'unskip': S.skips = S.skips.filter((s) => !(s.ruleId === id && s.date >= TODAY)); await save('skips'); ui.sheet = null; toast('Skips removed'); break;
+      case 'occEditOne': case 'occEditFuture': {
+        const r = S.rules.find((x) => x.id === id); if (!r) break;
+        if (isLocked(v)) { toast(lockMsg(v)); break; }
+        ui.sheet = null; ui.form = newForm({ rule: r }); ui.form.date = v;
+        if (a === 'occEditOne') { ui.form.mode = 'default'; ui.form.ruleId = null; ui.form.occ = { ruleId: r.id, date: v }; }
+        else { ui.form.split = { ruleId: r.id, from: v }; ui.form.ruleId = v > r.start ? null : r.id; }
+        push({ name: 'add' }); break;
+      }
       case 'editRule': { const r = S.rules.find((x) => x.id === id); ui.sheet = null; openForm({ rule: r }); break; }
       case 'pauseRule': { const r = S.rules.find((x) => x.id === id); r.active = r.active === false; await save('rules'); ui.sheet = null; toast(r.active ? 'Resumed' : 'Paused'); break; }
       case 'ruleMenu': ui.sheet = { name: 'ruleMenu', ruleId: id }; render(); break;
@@ -2464,7 +2487,12 @@
         S.settings.customGoals = { ...(S.settings.customGoals || {}) };
         savW().forEach((w) => { const m = d.gmode[w.id] || 'month'; const n = bnum(d.vals['goal:' + w.id]); if (m === 'custom' && n) { const g = draftGoal(d, w, top.month); S.settings.customGoals[w.id] = { amount: r2(n), date: g.date, split: g.split, after: g.after, setAt: g.setAt }; } else delete S.settings.customGoals[w.id]; });
         if (Object.keys(yg).length) S.settings.savingsGoals[yr] = yg; else delete S.settings.savingsGoals[yr];
-        const others = S.budgets.filter((x) => x.month !== mk);
+        // a changed amount set to repeat replaces what later months had for it
+        const was = loadBudgetVals(mk, d.basis);
+        const changed = (bid) => String(was.vals[bid] || '') !== String(d.vals[bid] || '') || !!was.rep[bid] !== !!d.rep[bid];
+        const roll = new Set(budgetIds().filter((bid) => out[bid] && d.rep[bid] && changed(bid)));
+        const replaced = new Set(S.budgets.filter((x) => roll.has(x.id) && x.month && x.month > mk).map((x) => x.month));
+        const others = S.budgets.filter((x) => x.month !== mk && !(roll.has(x.id) && x.month && x.month > mk));
         const mine = [];
         budgetIds().forEach((bid) => {
           if (out[bid]) { mine.push({ id: bid, month: mk, pct: null, ...out[bid], repeat: !!d.rep[bid] }); return; }
@@ -2476,7 +2504,7 @@
         d.dirty = false;
         S.settings.budgetBasis = d.basis;
         document.getElementById('bwarn').textContent = '';
-        await save('budgets'); await save('settings'); toast('Budgets saved'); break;
+        await save('budgets'); await save('settings'); toast(replaced.size ? `Budgets saved · also updated ${replaced.size} later month${replaced.size === 1 ? '' : 's'}` : 'Budgets saved'); break;
       }
       // categories
       case 'catEdit': { const c = cat(id); push({ name: 'cat', isNew: false, cat: { ...c } }); break; }

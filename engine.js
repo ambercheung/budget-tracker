@@ -197,7 +197,7 @@
   function transactionsInRange(state, from, to) {
     const ctx = ctxOf(state);
     const real = state.transactions.filter((t) => !t.deleted && t.date >= from && t.date <= to);
-    const posted = new Set(state.transactions.filter((t) => t.ruleId).map((t) => `${t.ruleId}|${t.date}`));
+    const posted = new Set(state.transactions.filter((t) => t.ruleId).flatMap((t) => (t.occDate && t.occDate !== t.date ? [`${t.ruleId}|${t.date}`, `${t.ruleId}|${t.occDate}`] : [`${t.ruleId}|${t.date}`])));
     const projected = [];
     state.rules.forEach((r) => {
       occurrences(r, from, to, ctx).forEach((d) => {
@@ -211,7 +211,7 @@
   // Occurrences due on or before today that haven't been saved yet: the app saves these on open.
   function duePostings(state, today) {
     const ctx = ctxOf(state);
-    const posted = new Set(state.transactions.filter((t) => t.ruleId).map((t) => `${t.ruleId}|${t.date}`));
+    const posted = new Set(state.transactions.filter((t) => t.ruleId).flatMap((t) => (t.occDate && t.occDate !== t.date ? [`${t.ruleId}|${t.date}`, `${t.ruleId}|${t.occDate}`] : [`${t.ruleId}|${t.date}`])));
     const out = [];
     state.rules.forEach((r) => {
       occurrences(r, r.start, today, ctx).forEach((d) => { if (!posted.has(`${r.id}|${d}`)) out.push({ rule: r, date: d }); });
